@@ -1,19 +1,19 @@
 // views/checklistMotoristasView.js
 const menuLateral = require("./menuLateral");
-const termosComponent = require("./termosComponent"); // <--- NOVA IMPORTAÇÃO AQUI
+const termosComponent = require("./termosComponent");
 
 function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb = [], motoristasCadastrados = []) {
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
-  const termosHTML = termosComponent(usuario); // <--- GERA O HTML DOS TERMOS
+  const termosHTML = termosComponent(usuario);
   const page = paginacao.page || 1;
   const totalPages = paginacao.totalPages || 1;
-  
+
   // Parâmetros de Filtro
   const data_inicio = paginacao.data_inicio || "";
   const data_fim = paginacao.data_fim || "";
-  
+
   // Constrói a string de query parameters para não perder o filtro na paginação
-  const qParam = (data_inicio ? `&data_inicio=${encodeURIComponent(data_inicio)}` : "") + 
+  const qParam = (data_inicio ? `&data_inicio=${encodeURIComponent(data_inicio)}` : "") +
                  (data_fim ? `&data_fim=${encodeURIComponent(data_fim)}` : "");
 
   // Recebe os dados de relacionamento unificado do banco de dados
@@ -28,70 +28,81 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
     }
   };
 
-  // 1. GERAR OS CARDS COMPACTOS COM CORES DINÂMICAS POR VEÍCULO
-  const cards = itens.map(item => {
+  // 1. GERAR AS LINHAS DA LISTA COMPACTA COM CORES DINÂMICAS POR VEÍCULO
+  const linhasLista = itens.map((item, index) => {
     let badgeClass = "bg-custom-dark border-custom text-muted shadow-sm";
     let iconClass = "text-muted";
-    
+    let iconName = "ph-car-profile";
+
     if (item.veiculo === "Master") {
-    badgeClass = "bg-primary bg-opacity-10 text-primary border border-primary border-opacity-50 shadow-sm";
-    iconClass = "text-primary";
-  } else if (item.veiculo === "Strada") {
+      badgeClass = "bg-primary bg-opacity-10 text-primary border border-primary border-opacity-50 shadow-sm";
+      iconClass = "text-primary";
+    } else if (item.veiculo === "Strada") {
       badgeClass = "bg-warning bg-opacity-10 text-warning border border-warning border-opacity-50 shadow-sm";
       iconClass = "text-warning";
-  } else if (item.veiculo === "Effa E21") {
+    } else if (item.veiculo === "Effa E21") {
       badgeClass = "bg-info bg-opacity-10 text-info border border-info border-opacity-50 shadow-sm";
       iconClass = "text-info";
-      // iconName = "bi-truck"; // ou "fa-truck-pickup" / "truck" (conforme a biblioteca usada)
-  } else if (item.veiculo === "Fiorino") {
+      iconName = "ph-truck";
+    } else if (item.veiculo === "Fiorino") {
       badgeClass = "bg-danger bg-opacity-10 text-danger border border-danger border-opacity-50 shadow-sm";
       iconClass = "text-danger";
-  }
+    }
+
+    const tourRowId = index === 0 ? 'id="tour-linha-checklist"' : '';
 
     return `
-    <div class="col-12 col-md-6 col-lg-4 col-xl-3">
-      <div class="card erp-card bg-custom-darker border-custom shadow-sm h-100 transition-hover" 
-           style="cursor: pointer;" 
-           data-bs-toggle="modal" 
-           data-bs-target="#editarModal${item.id}"
-           title="Clique para editar este checklist">
-        <div class="card-body p-3 d-flex flex-column">
-          
-          <div class="d-flex justify-content-between align-items-start mb-2">
-            <h6 class="fw-bold text-white mb-0 text-truncate" style="font-size:0.85rem;" title="${item.motorista || "Não informado"}">
-              <i class="fa-solid fa-id-card text-accent me-1"></i> ${item.motorista || "Não informado"}
-            </h6>
-            <span class="badge ${badgeClass}" style="font-size:0.65rem;">
-              <i class="fa-solid fa-car-side ${iconClass} me-1"></i> ${item.veiculo || "-"}
-            </span>
-          </div>
-          
-          <div class="text-muted mb-3 mt-1" style="font-size:0.75rem;">
-            <div class="text-truncate mb-1"><i class="fa-regular fa-clock me-1"></i> ${fmtDataHora(item.criado_em)}</div>
-            <div class="text-truncate"><i class="fa-solid fa-user-pen me-1"></i> Por: ${item.registrado_por || "-"}</div>
-          </div>
-
-          <div class="mt-auto border-top border-custom pt-3 d-flex justify-content-between align-items-center gap-2">
-            <a href="/checklist-motoristas/download/${item.id}" 
-               class="btn btn-sm btn-outline-secondary text-white fw-medium flex-grow-1 d-flex justify-content-center align-items-center py-1" 
-               title="Baixar Planilha Excel"
-               onclick="event.stopPropagation();">
-              <i class="fa-solid fa-file-excel text-success me-1"></i> Planilha
-            </a>
-            <div class="btn-group">
-              <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-warning py-1 px-2" onclick="event.stopPropagation();" data-bs-toggle="modal" data-bs-target="#editarModal${item.id}" title="Editar">
-                <i class="fa-solid fa-pen" style="font-size: 0.75rem;"></i>
-              </button>
-              <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger py-1 px-2 ms-1" onclick="event.stopPropagation();" data-bs-toggle="modal" data-bs-target="#excluirModal${item.id}" title="Excluir">
-                <i class="fa-solid fa-trash" style="font-size: 0.75rem;"></i>
-              </button>
-            </div>
-          </div>
-          
+    <tr class="align-middle table-hover-row"
+        style="cursor: pointer;"
+        ${tourRowId}
+        onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('editarModal${item.id}')).show();"
+        title="Clique para editar este checklist">
+      <td class="text-muted fw-medium py-2 px-3 text-nowrap">
+        <i class="ph-bold ph-clock me-1"></i> ${fmtDataHora(item.criado_em)}
+      </td>
+      <td class="py-2 px-3">
+        <div class="d-flex align-items-center text-truncate" style="max-width: 240px;" title="${item.motorista || "Não informado"}">
+          <i class="ph-fill ph-identification-card text-accent me-2 flex-shrink-0"></i>
+          <strong class="text-white text-truncate">${item.motorista || "Não informado"}</strong>
         </div>
-      </div>
-    </div>
-  `}).join("");
+      </td>
+      <td class="py-2 px-3 text-nowrap">
+        <span class="badge ${badgeClass}" style="font-size: 0.7rem;">
+          <i class="ph-fill ${iconName} ${iconClass} me-1"></i> ${item.veiculo || "-"}
+        </span>
+      </td>
+      <td class="text-muted py-2 px-3 d-none d-md-table-cell">
+        <div class="text-truncate" style="max-width: 200px;" title="${item.registrado_por || "-"}">
+          <i class="ph-bold ph-user-circle me-1 opacity-75"></i> ${item.registrado_por || "-"}
+        </div>
+      </td>
+      <td class="text-end py-2 px-3 text-nowrap" onclick="event.stopPropagation();">
+        <div class="btn-group">
+          <a href="/checklist-motoristas/download/${item.id}"
+             class="btn btn-sm btn-outline-secondary border-custom text-white py-1 px-2 shadow-sm d-inline-flex align-items-center"
+             title="Baixar Planilha Excel">
+            <i class="ph-bold ph-file-xls text-accent" style="font-size: 0.85rem;"></i>
+            <span class="d-none d-lg-inline ms-1" style="font-size: 0.72rem;">Planilha</span>
+          </a>
+          <button type="button"
+                  class="btn btn-sm btn-outline-secondary border-custom text-warning py-1 px-2 shadow-sm ms-1"
+                  data-bs-toggle="modal"
+                  data-bs-target="#editarModal${item.id}"
+                  title="Editar">
+            <i class="ph-bold ph-pencil-simple" style="font-size: 0.8rem;"></i>
+          </button>
+          <button type="button"
+                  class="btn btn-sm btn-outline-secondary border-custom text-danger py-1 px-2 shadow-sm ms-1"
+                  data-bs-toggle="modal"
+                  data-bs-target="#excluirModal${item.id}"
+                  title="Excluir">
+            <i class="ph-bold ph-trash" style="font-size: 0.8rem;"></i>
+          </button>
+        </div>
+      </td>
+    </tr>
+  `;
+  }).join("");
 
   // 2. GERAR OS MODAIS DE EDIÇÃO E EXCLUSÃO (COM AJAX onSubmit)
   const modais = itens.map(item => `
@@ -99,10 +110,10 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
         <form method="POST" action="/checklist-motoristas/editar/${item.id}" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="prepararSubmissaoSimples(event, this, 'Checklist Atualizado!')">
           <div class="modal-header bg-custom-darker border-custom">
-            <h6 class="modal-title fw-bold text-white" style="font-size: 0.85rem;"><i class="fa-solid fa-pen-to-square me-2 text-warning"></i> Editar Checklist</h6>
+            <h6 class="modal-title fw-bold text-white" style="font-size: 0.85rem;"><i class="ph-fill ph-pencil-simple me-2 text-warning"></i> Editar Checklist</h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
-          <div class="modal-body text-sm bg-custom-dark p-4">
+          <div class="modal-body text-sm bg-custom-dark p-4 position-relative" id="editarModalBody${item.id}">
              <div class="card bg-custom-darker border-custom shadow-sm p-3 mb-3">
               <h6 class="fw-bold mb-3 text-accent" style="font-size:0.8rem;">Informações Gerais</h6>
               <div class="row g-2">
@@ -111,7 +122,6 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   <select name="motorista" class="form-select form-select-sm shadow-sm" required>
                     <option value="" disabled>Selecione...</option>
                     ${(() => {
-                        // Garante que o motorista antigo não desapareça caso tenha sido apagado do sistema
                         const options = [...motoristasCadastrados.map(m => m.nome)];
                         if (item.motorista && !options.includes(item.motorista)) options.push(item.motorista);
                         return options.map(nome => `<option value="${nome}" ${item.motorista === nome ? "selected" : ""}>${nome}</option>`).join("");
@@ -150,7 +160,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                     <div class="col-6"><label class="form-label mb-1 text-muted" style="font-size:0.75rem;">Pneu Estado</label><select name="pneu_estado" class="form-select form-select-sm"><option ${item.pneu_estado === 'Desgastado' ? 'selected' : ''}>Desgastado</option><option ${item.pneu_estado === 'Meia vida' ? 'selected' : ''}>Meia vida</option><option ${item.pneu_estado === 'Apto' ? 'selected' : ''}>Apto</option></select></div>
                     <div class="col-6"><label class="form-label mb-1 text-muted" style="font-size:0.75rem;">Ruídos</label><select name="ruidos" class="form-select form-select-sm"><option ${item.ruidos === 'Sem ruídos anormais' ? 'selected' : ''}>Sem ruídos anormais</option><option ${item.ruidos === 'Ruído motor' ? 'selected' : ''}>Ruído motor</option><option ${item.ruidos === 'Ruído suspensão' ? 'selected' : ''}>Ruído suspensão</option><option ${item.ruidos === 'Ruído portas' ? 'selected' : ''}>Ruído portas</option></select></div>
                     <div class="col-6"><label class="form-label mb-1 text-muted" style="font-size:0.75rem;">Lixo Interno</label><select name="lixo" class="form-select form-select-sm"><option ${item.lixo === 'Pendente' ? 'selected' : ''}>Pendente</option><option ${item.lixo === 'Feito' ? 'selected' : ''}>Feito</option></select></div>
-                    
+
                     <div class="col-6"><label class="form-label mb-1 text-muted" style="font-size:0.75rem;" title="Macaco, triângulo, chave de roda">Kit Pneu</label><select name="kit_pneu" class="form-select form-select-sm"><option ${item.kit_pneu === 'Completo' ? 'selected' : ''}>Completo</option><option ${item.kit_pneu === 'Incompleto' ? 'selected' : ''}>Incompleto</option><option ${item.kit_pneu === 'Ausente' ? 'selected' : ''}>Ausente</option></select></div>
                     <div class="col-6"><label class="form-label mb-1 text-muted" style="font-size:0.75rem;" title="Cabos e suporte de celular">Acessórios Cabine</label><select name="acessorios_cabine" class="form-select form-select-sm"><option ${item.acessorios_cabine === 'Presentes' ? 'selected' : ''}>Presentes</option><option ${item.acessorios_cabine === 'Danificados' ? 'selected' : ''}>Danificados</option><option ${item.acessorios_cabine === 'Ausentes' ? 'selected' : ''}>Ausentes</option></select></div>
                 </div>
@@ -164,7 +174,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                 </div>
                 <div class="col-12 col-md-5">
                   <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Anexar Foto</label><br>
-                  ${item.foto ? `<a href="/uploads/${item.foto}" target="_blank" class="btn btn-sm btn-outline-success w-100 mb-2 shadow-sm"><i class="fa-solid fa-image me-1"></i> Ver Foto</a>` : ""}
+                  ${item.foto ? `<a href="/uploads/${item.foto}" target="_blank" class="btn btn-sm btn-outline-success w-100 mb-2 shadow-sm"><i class="ph-bold ph-image me-1"></i> Ver Foto</a>` : ""}
                   <input type="file" name="foto" class="form-control form-control-sm shadow-sm" accept="image/*">
                 </div>
               </div>
@@ -172,7 +182,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           </div>
           <div class="modal-footer border-top border-custom bg-custom-darker">
             <button type="button" class="btn btn-sm btn-outline-secondary text-white" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-sm btn-primary fw-bold text-dark shadow-sm"><i class="fa-solid fa-save me-1"></i> Salvar Alterações</button>
+            <button type="submit" class="btn btn-sm btn-primary fw-bold text-dark shadow-sm"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar Alterações</button>
           </div>
         </form>
       </div>
@@ -182,8 +192,8 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       <div class="modal-dialog modal-sm modal-dialog-centered">
         <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
           <form method="POST" action="/checklist-motoristas/excluir/${item.id}" onsubmit="prepararSubmissaoSimples(event, this, 'Checklist Excluído!')">
-            <div class="modal-body text-center p-4">
-              <i class="fa-solid fa-triangle-exclamation fa-3x text-danger mb-3"></i>
+            <div class="modal-body text-center p-4 position-relative" id="excluirModalBody${item.id}">
+              <i class="ph-fill ph-warning-circle text-danger mb-3" style="font-size: 3rem;"></i>
               <h6 class="mb-2 fw-bold text-white">Excluir Checklist?</h6>
               <p class="text-muted mb-0" style="font-size:0.8rem;">Deseja excluir o checklist do motorista <b>${item.motorista}</b>?</p>
             </div>
@@ -198,7 +208,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
   `).join("");
 
   const pageLinks = (() => {
-    const delta = 2; 
+    const delta = 2;
     let paginas = [];
     let ultima;
     let html = '';
@@ -249,7 +259,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
     <title>Checklist | Ecoflow</title>
     <link rel="icon" type="image/x-icon" href="/img/favicon.ico">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <style>
       /* Scrollbars Globais (Dark & Green) */
       ::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -261,7 +271,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       body { display: flex; height: 100vh; margin: 0; background-color: #1f1f1f; color: #ffffff; font-family: 'Segoe UI', sans-serif; }
       .sidebar { width: 240px; background-color: #1f1f1f; border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; }
       .content { flex: 1; padding: 24px; overflow-y: auto; position: relative; background-color: #1f1f1f; }
-      
+
       /* Tema Escuro Customizado */
       .bg-custom-dark { background-color: #2a2a2a !important; }
       .bg-custom-darker { background-color: #222222 !important; }
@@ -271,12 +281,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       /* Modificadores Bootstrap */
       .text-dark { color: #ffffff !important; }
       .text-muted { color: rgba(255,255,255,0.5) !important; }
-      
+
       .btn-primary, .btn-success { background-color: #08c068; border-color: #08c068; color: #1f1f1f; }
       .btn-primary:hover, .btn-success:hover, .btn-primary:active, .btn-success:active { background-color: #06a055 !important; border-color: #06a055 !important; color: #ffffff !important; }
       .btn-outline-primary, .btn-outline-success { color: #08c068; border-color: #08c068; }
       .btn-outline-primary:hover, .btn-outline-success:hover { background-color: #08c068; color: #1f1f1f; border-color: #08c068; }
-      
+
       .btn-outline-secondary { color: rgba(255,255,255,0.6); border-color: rgba(255,255,255,0.2); }
       .btn-outline-secondary:hover { background-color: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.3); }
 
@@ -285,10 +295,37 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       .form-control:focus, .form-select:focus { background-color: #2a2a2a; border-color: #08c068; color: #fff; box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.25); }
       .input-group-text { background-color: #2a2a2a; color: rgba(255,255,255,0.6); }
 
-      .erp-card { border-radius: 12px; transition: transform 0.2s; overflow: hidden; background-color: #2a2a2a; border: 1px solid rgba(255,255,255,0.05); }
-      .transition-hover:hover { transform: translateY(-3px); box-shadow: 0 8px 15px rgba(0,0,0,0.3) !important; border-color: rgba(255,255,255,0.15); }
+      /* Tabela / Lista */
+      .table {
+          --bs-table-bg: transparent;
+          --bs-table-color: #fff;
+          --bs-table-hover-bg: rgba(255,255,255,0.06);
+          --bs-table-hover-color: #fff;
+          color: #fff;
+          margin-bottom: 0;
+      }
+      .table thead th {
+          background-color: #222 !important;
+          color: rgba(255,255,255,0.6) !important;
+          border-bottom: 1px solid rgba(255,255,255,0.1) !important;
+          font-weight: 600;
+      }
+      .table tbody td {
+          border-bottom: 1px solid rgba(255,255,255,0.05) !important;
+          background-color: transparent !important;
+          color: #fff !important;
+      }
+      .table-hover-row { transition: background-color 0.2s ease; }
+      .table-hover-row:hover > td,
+      .table-hover > tbody > tr:hover > td,
+      .table-hover > tbody > tr:hover > * {
+          background-color: rgba(255,255,255,0.06) !important;
+          color: #fff !important;
+          box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.03);
+      }
+
       .erp-modal { border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background-color: #2a2a2a; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-      
+
       /* Pagination */
       .pagination .page-link { background-color: #222; border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.6); }
       .pagination .page-item.active .page-link { background-color: #08c068; border-color: #08c068; color: #1f1f1f !important; }
@@ -328,24 +365,100 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       .toast-timer { height: 4px; background: #08c068; width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: left; }
       @keyframes shrinkToast { from { width: 100%; } to { width: 0%; } }
 
-      /* SKELETON LOADING (DARK) */
-      .skeleton-dark {
-          background: linear-gradient(90deg, rgba(255,255,255,0.04) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.04) 75%) !important;
-          background-size: 200% 100% !important;
-          animation: skeleton-loading-view 1.5s infinite linear !important;
-          border-radius: 4px;
-          color: transparent !important;
-          border-color: transparent !important;
-          box-shadow: none !important;
-          pointer-events: none;
+      /* APPLE STYLE SPINNER LOADER (ACTIVITY INDICATOR) */
+      .apple-spinner {
+          display: inline-block;
+          width: 24px;
+          height: 24px;
+          position: relative;
       }
-      .skeleton-dark * { visibility: hidden !important; }
-      .skeleton-text-view { height: 14px; width: 100%; margin-bottom: 8px; }
-      .skeleton-btn-view { height: 26px; width: 50px; border-radius: 4px; display: inline-block; }
-      @keyframes skeleton-loading-view {
-          0% { background-position: 200% 0; }
-          100% { background-position: -200% 0; }
+      .apple-spinner div {
+          transform-origin: 12px 12px;
+          animation: apple-spinner 1.2s linear infinite;
       }
+      .apple-spinner div:after {
+          content: " ";
+          display: block;
+          position: absolute;
+          top: 0;
+          left: 11px;
+          width: 2.5px;
+          height: 6px;
+          border-radius: 20%;
+          background: #08c068;
+      }
+      .apple-spinner div:nth-child(1) { transform: rotate(0deg); animation-delay: -1.1s; }
+      .apple-spinner div:nth-child(2) { transform: rotate(30deg); animation-delay: -1s; }
+      .apple-spinner div:nth-child(3) { transform: rotate(60deg); animation-delay: -0.9s; }
+      .apple-spinner div:nth-child(4) { transform: rotate(90deg); animation-delay: -0.8s; }
+      .apple-spinner div:nth-child(5) { transform: rotate(120deg); animation-delay: -0.7s; }
+      .apple-spinner div:nth-child(6) { transform: rotate(150deg); animation-delay: -0.6s; }
+      .apple-spinner div:nth-child(7) { transform: rotate(180deg); animation-delay: -0.5s; }
+      .apple-spinner div:nth-child(8) { transform: rotate(210deg); animation-delay: -0.4s; }
+      .apple-spinner div:nth-child(9) { transform: rotate(240deg); animation-delay: -0.3s; }
+      .apple-spinner div:nth-child(10) { transform: rotate(270deg); animation-delay: -0.2s; }
+      .apple-spinner div:nth-child(11) { transform: rotate(300deg); animation-delay: -0.1s; }
+      .apple-spinner div:nth-child(12) { transform: rotate(330deg); animation-delay: 0s; }
+
+      @keyframes apple-spinner {
+          0% { opacity: 1; }
+          100% { opacity: 0.15; }
+      }
+
+      /* OVERLAY SÓLIDO (SEM BLUR E SEM TEXTO) */
+      .local-spinner-overlay {
+          position: absolute;
+          top: 0; left: 0; right: 0; bottom: 0;
+          background-color: #222222;
+          z-index: 50;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: inherit;
+          opacity: 0;
+          animation: fadeInOverlay 0.15s forwards;
+      }
+      .modal-body > .local-spinner-overlay {
+          background-color: #2a2a2a;
+      }
+      @keyframes fadeInOverlay { to { opacity: 1; } }
+
+      /* TOUR POPOVER STYLES */
+      .tour-popover {
+          border: 1px solid #08c068 !important;
+          --bs-popover-bg: #2a2a2a;
+          --bs-popover-header-bg: #222;
+          --bs-popover-header-color: #fff;
+          --bs-popover-body-color: rgba(255,255,255,0.8);
+          z-index: 1070 !important;
+      }
+      .tour-popover .popover-header { font-size: 0.85rem; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,0.1); }
+      .tour-popover .popover-arrow::after { border-bottom-color: #222 !important; border-top-color: #2a2a2a !important; }
+
+      .tour-highlight {
+          position: relative !important;
+          z-index: 1060 !important;
+          pointer-events: none !important;
+          box-shadow: 0 0 15px rgba(8, 192, 104, 0.4), 0 0 0 2px #08c068 !important;
+          border-radius: inherit;
+      }
+      .tour-highlight-parent {
+          position: relative !important;
+          z-index: 1056 !important;
+      }
+
+      /* Botão de ajuda inline no cabeçalho */
+      .btn-ajuda-inline {
+          background-color: transparent;
+          color: rgba(255,255,255,0.4);
+          border: none;
+          padding: 0 5px;
+          margin-left: 8px;
+          font-size: 1.1rem;
+          transition: color 0.2s ease, transform 0.2s ease;
+      }
+      .btn-ajuda-inline:hover { color: #08c068; }
+      .btn-ajuda-inline:active { transform: scale(0.9); }
 
       @media (max-width: 767.98px) { body { flex-direction: column; } .sidebar { display: none; } .content { padding: 16px; } }
       .offcanvas { background-color: #1f1f1f !important; }
@@ -360,32 +473,37 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
     <div class="offcanvas offcanvas-start text-white" tabindex="-1" id="sidebarMenu">
       <div class="offcanvas-header border-bottom border-custom">
-        <h5 class="offcanvas-title ms-2" style="font-size: 0.9rem;"><i class="fa-solid fa-bars text-muted me-2"></i> Menu</h5>
+        <h5 class="offcanvas-title ms-2" style="font-size: 0.9rem;"><i class="ph-bold ph-list text-muted me-2"></i> Menu</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas"></button>
       </div>
       <div class="offcanvas-body">
         <div class="text-center mb-4 mt-2"><img src="/img/logo.png" class="img-fluid" style="max-width:140px;"></div>
         ${menuHTML}
         <hr class="border-custom mt-4">
-        <a href="/logout" class="text-danger mt-2" style="font-size: 0.85rem;"><i class="fas fa-sign-out-alt me-2"></i>Sair do Sistema</a>
+        <a href="/logout" class="text-danger mt-2" style="font-size: 0.85rem;"><i class="ph-bold ph-sign-out me-2"></i>Sair do Sistema</a>
       </div>
     </div>
 
     <div class="content">
       <div class="d-flex align-items-center justify-content-between mb-4">
         <div class="d-flex align-items-center gap-3">
-            <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu"><i class="fa-solid fa-bars text-white"></i></button>
+            <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu"><i class="ph-bold ph-list text-white"></i></button>
             <div>
-              <h5 class="mb-0 fw-bold text-white"><i class="fa-solid fa-clipboard-list text-muted me-2"></i>Checklist Diário</h5>
+              <div class="d-flex align-items-center">
+                <h5 class="mb-0 fw-bold text-white"><i class="ph-fill ph-clipboard-text text-muted me-2"></i>Checklist Diário</h5>
+                <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
+                  <i class="ph-fill ph-question"></i>
+                </button>
+              </div>
               <span class="text-muted d-none d-sm-block mt-1" style="font-size:0.7rem;">Controle e inspeção de frota</span>
             </div>
         </div>
       </div>
 
-      <div class="bg-custom-darker p-3 rounded-3 shadow-sm border border-custom mb-4">
+      <div class="bg-custom-darker p-3 rounded-3 shadow-sm border border-custom mb-4 position-relative" id="containerFiltros">
         <div class="row g-3 align-items-end">
-          
-          <div class="col-12 col-lg-8">
+
+          <div class="col-12 col-lg-8" id="tour-filtros-data">
             <form id="formFiltro" method="GET" action="/checklist-motoristas" class="row g-2 align-items-end" onsubmit="prepararBuscaSimples(event, this, 'Filtros Aplicados!')">
               <div class="col-12 col-sm-5">
                 <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Data Inicial (De:)</label>
@@ -396,35 +514,59 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                 <input type="date" name="data_fim" class="form-control form-control-sm shadow-sm" value="${data_fim}">
               </div>
               <div class="col-12 col-sm-2 d-flex gap-2 mt-2 mt-sm-0">
-                <button type="submit" class="btn btn-sm btn-primary flex-grow-1 shadow-sm px-0 fw-bold text-dark">Buscar</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger px-2 shadow-sm" title="Limpar Filtros" onclick="limparFiltrosChecklist()"><i class="fa-solid fa-eraser"></i></button>
+                <button type="submit" class="btn btn-sm btn-primary flex-grow-1 shadow-sm px-2 fw-bold text-dark d-flex align-items-center justify-content-center gap-1">
+                  <i class="ph-bold ph-funnel"></i> <span>Buscar</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger px-2 shadow-sm" title="Limpar Filtros" onclick="limparFiltrosChecklist()">
+                  <i class="ph-bold ph-eraser"></i>
+                </button>
               </div>
             </form>
           </div>
 
           <div class="col-12 col-lg-4 d-flex justify-content-lg-end gap-2">
-              <button class="btn btn-sm btn-success shadow-sm flex-grow-1 flex-lg-grow-0 text-nowrap fw-bold text-dark" data-bs-toggle="modal" data-bs-target="#novoChecklistModal">
-                <i class="fa-solid fa-plus me-1"></i> Novo Checklist
+              <button id="tour-btn-novo" class="btn btn-sm btn-success shadow-sm flex-grow-1 flex-lg-grow-0 text-nowrap fw-bold text-dark d-flex align-items-center justify-content-center" data-bs-toggle="modal" data-bs-target="#novoChecklistModal">
+                <i class="ph-bold ph-plus me-1"></i> Novo Checklist
               </button>
-              <button class="btn btn-sm btn-outline-success shadow-sm flex-grow-1 flex-lg-grow-0 text-nowrap fw-bold" data-bs-toggle="modal" data-bs-target="#relatorioModal">
-                <i class="fa-solid fa-file-excel me-1"></i> Relatório
+              <button id="tour-btn-relatorio" class="btn btn-sm btn-outline-success shadow-sm flex-grow-1 flex-lg-grow-0 text-nowrap fw-bold d-flex align-items-center justify-content-center" data-bs-toggle="modal" data-bs-target="#relatorioModal">
+                <i class="ph-bold ph-file-xls me-1"></i> Relatório
               </button>
           </div>
 
         </div>
       </div>
 
-      <div class="row g-3">
-        ${itens.length > 0 ? cards : `<div class="col-12 text-center text-muted mt-4"><i class="fa-solid fa-clipboard fa-3x opacity-25 mb-3 d-block"></i><span style="font-size:0.8rem;">Nenhum checklist encontrado.</span></div>`}
+      <div class="table-responsive bg-custom-darker rounded-3 shadow-sm border border-custom mb-4 position-relative" id="tabelaContainer" style="min-height: 180px;">
+        ${itens.length > 0 ? `
+          <table class="table table-sm align-middle mb-0" style="font-size: 0.8rem;">
+            <thead>
+              <tr>
+                <th class="py-2 px-3">Data / Hora</th>
+                <th class="py-2 px-3">Motorista</th>
+                <th class="py-2 px-3">Veículo</th>
+                <th class="py-2 px-3 d-none d-md-table-cell">Registrado por</th>
+                <th class="py-2 px-3 text-end">Ações</th>
+              </tr>
+            </thead>
+            <tbody class="border-top-0">
+              ${linhasLista}
+            </tbody>
+          </table>
+        ` : `
+          <div class="text-center text-muted py-5">
+            <i class="ph-fill ph-clipboard-text fs-1 opacity-25 mb-2 d-block"></i>
+            <span style="font-size:0.8rem;">Nenhum checklist encontrado.</span>
+          </div>
+        `}
       </div>
-      
+
       ${paginacaoHtml}
     </div>
 
     <div class="modal fade" id="novoChecklistModal" tabindex="-1" data-bs-backdrop="static">
       <div class="modal-dialog modal-dialog-centered">
         <form id="wizardForm" method="POST" action="/checklist-motoristas/novo" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="event.preventDefault();">
-          
+
           <div class="wizard-header bg-custom-darker border-custom">
             <div class="d-flex justify-content-between align-items-center">
               <h6 class="fw-bold mb-0 text-white" id="stepTitle" style="font-size: 0.85rem;">Passo 1</h6>
@@ -434,8 +576,8 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
               <div class="wizard-progress-bar" id="progressBar"></div>
             </div>
           </div>
-          
-          <div class="modal-body p-4 bg-custom-dark" style="min-height: 480px;">
+
+          <div class="modal-body p-4 bg-custom-dark position-relative" id="wizardModalBody" style="min-height: 480px;">
 
             <div class="wizard-step active" data-title="Identificação">
               <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
@@ -591,10 +733,10 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                 </select>
               </div>
             </div>
-            
+
             <div class="wizard-step" data-title="Ferramentas e Acessórios">
               <div class="slide-img-container bg-custom-darker border-custom shadow-sm d-flex align-items-center justify-content-center">
-                <i class="fa-solid fa-toolbox fa-5x text-muted opacity-25"></i>
+                <i class="ph-fill ph-toolbox text-muted opacity-25" style="font-size: 4.5rem;"></i>
               </div>
               <div class="mb-3">
                 <label class="form-label text-muted mb-0 fw-bold" style="font-size:0.75rem;">Kit básico de troca de pneu</label>
@@ -635,8 +777,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           </div>
 
           <div class="modal-footer bg-custom-darker border-custom d-flex justify-content-between p-3 rounded-bottom-3">
-            <button type="button" class="btn btn-sm btn-outline-secondary text-white px-3 py-1" id="prevBtn" onclick="nextPrev(-1)" style="display:none;">Voltar</button>
-            <button type="button" class="btn btn-sm btn-primary flex-grow-1 ms-2 py-1 fw-bold shadow-sm text-dark" id="nextBtn" onclick="nextPrev(1)">Próximo <i class="fa-solid fa-chevron-right ms-1"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary text-white px-3 py-1" id="prevBtn" onclick="nextPrev(-1)" style="display:none;">
+              <i class="ph-bold ph-caret-left me-1"></i> Voltar
+            </button>
+            <button type="button" class="btn btn-sm btn-primary flex-grow-1 ms-2 py-1 fw-bold shadow-sm text-dark" id="nextBtn" onclick="nextPrev(1)">
+              Próximo <i class="ph-bold ph-caret-right ms-1"></i>
+            </button>
           </div>
         </form>
       </div>
@@ -647,12 +793,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
           <form method="GET" action="/checklist-motoristas/relatorio" target="_blank" onsubmit="iniciarDownloadRelatorio(this)">
             <div class="modal-header bg-custom-darker border-custom pb-3">
-              <h6 class="modal-title fw-bold text-white"><i class="fa-solid fa-file-excel text-success me-2"></i> Relatório Mensal</h6>
+              <h6 class="modal-title fw-bold text-white"><i class="ph-bold ph-file-xls text-accent me-2"></i> Relatório Mensal</h6>
               <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <div class="modal-body p-4 bg-custom-dark">
+            <div class="modal-body p-4 bg-custom-dark position-relative" id="relatorioModalBody">
               <p class="text-muted mb-3" style="font-size:0.75rem;">Filtre os dados para gerar a planilha consolidada.</p>
-              
+
               <div class="mb-3">
                 <label class="form-label text-muted fw-bold mb-1" style="font-size:0.75rem;">Motorista</label>
                 <select id="relatorioMotorista" name="motorista" class="form-select form-select-sm shadow-sm">
@@ -666,19 +812,19 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   <label class="form-label text-muted fw-bold mb-1" style="font-size:0.75rem;">Ano</label>
                   <select id="relatorioAno" name="ano" class="form-select form-select-sm shadow-sm">
                     <option value="">Todos</option>
-                    </select>
+                  </select>
                 </div>
                 <div class="col-6">
                   <label class="form-label text-muted fw-bold mb-1" style="font-size:0.75rem;">Mês</label>
                   <select id="relatorioMes" name="mes" class="form-select form-select-sm shadow-sm">
                     <option value="">Todos</option>
-                    </select>
+                  </select>
                 </div>
               </div>
             </div>
             <div class="modal-footer bg-custom-darker border-custom d-flex justify-content-between">
               <button type="button" class="btn btn-sm btn-outline-secondary text-white w-100" data-bs-dismiss="modal">Cancelar</button>
-              <button type="submit" class="btn btn-sm btn-success w-100 mt-2 m-0 fw-bold shadow-sm text-dark"><i class="fa-solid fa-download me-1"></i> Gerar Excel</button>
+              <button type="submit" class="btn btn-sm btn-success w-100 mt-2 m-0 fw-bold shadow-sm text-dark"><i class="ph-bold ph-download-simple me-1"></i> Gerar Excel</button>
             </div>
           </form>
         </div>
@@ -689,7 +835,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         <div id="sucessoToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(8,192,104,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
             <div class="toast-header bg-transparent border-bottom-0 pb-0 pt-3 px-3 text-white d-flex justify-content-between">
                 <div>
-                    <i class="fa-solid fa-circle-check fs-5 me-2 text-accent" id="sucessoIcon"></i>
+                    <i class="ph-fill ph-check-circle fs-5 me-2 text-accent" id="sucessoIcon"></i>
                     <strong class="fs-6" id="sucessoTitulo">Concluído!</strong>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Fechar"></button>
@@ -703,7 +849,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         <div id="erroToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(220,53,69,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
             <div class="toast-header bg-transparent border-bottom-0 pb-0 pt-3 px-3 text-white d-flex justify-content-between">
                 <div>
-                    <i class="fa-solid fa-circle-xmark fs-5 me-2 text-danger"></i>
+                    <i class="ph-fill ph-x-circle fs-5 me-2 text-danger"></i>
                     <strong class="fs-6" id="erroTitulo">Erro!</strong>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Fechar"></button>
@@ -720,12 +866,127 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+      // =======================================================================
+      // TOUR DE BOOTSTRAP POPOVERS (ONBOARDING)
+      // =======================================================================
+      let tourPopovers = [];
+      let tourAtivo = false;
+
+      window.toggleTourMode = function() {
+          if (tourAtivo) {
+              encerrarTour();
+              return;
+          }
+          iniciarTour();
+      };
+
+      function iniciarTour() {
+          tourAtivo = true;
+          const btnAjuda = document.getElementById('btnAjudaTour');
+          if (btnAjuda) btnAjuda.classList.add('text-accent');
+
+          let backdrop = document.getElementById('tourBackdrop');
+          if (!backdrop) {
+              backdrop = document.createElement('div');
+              backdrop.id = 'tourBackdrop';
+              backdrop.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.75); z-index: 1055; transition: opacity 0.3s;';
+              document.body.appendChild(backdrop);
+          }
+          backdrop.style.display = 'block';
+
+          mostrarPassoTour(0);
+      }
+
+      window.mostrarPassoTour = function(stepIndex) {
+          if (tourPopovers.length > 0) {
+              tourPopovers.forEach(p => p.dispose());
+              tourPopovers = [];
+          }
+
+          document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
+          document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
+
+          const steps = [
+              { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Acesse os outros módulos de gestão do Ecoflow por aqui.', placement: 'bottom' },
+              { id: 'tour-filtros-data', title: 'Filtro por Período', content: 'Filtre os checklists registrados informando uma data inicial e final, ou limpe os campos com a borracha.', placement: 'bottom' },
+              { id: 'tour-btn-novo', title: 'Novo Checklist', content: 'Inicie uma nova inspeção diária de veículo passo a passo, com fotos e observações.', placement: 'bottom' },
+              { id: 'tour-btn-relatorio', title: 'Relatório Mensal', content: 'Exporte uma planilha Excel consolidada filtrando por motorista, ano e mês.', placement: 'bottom' }
+          ];
+
+          if (document.getElementById('tour-linha-checklist')) {
+              steps.push({
+                  id: 'tour-linha-checklist',
+                  title: 'Lista de Checklists',
+                  content: 'Clique em qualquer linha para visualizar ou editar todos os itens inspecionados, ou utilize os botões à direita para baixar a planilha individual ou excluir.',
+                  placement: 'auto'
+              });
+          }
+
+          if (stepIndex >= steps.length) {
+              encerrarTour();
+              return;
+          }
+
+          const step = steps[stepIndex];
+          const el = document.getElementById(step.id);
+
+          if (!el || window.getComputedStyle(el).display === 'none') {
+              mostrarPassoTour(stepIndex + 1);
+              return;
+          }
+
+          el.classList.add('tour-highlight');
+
+          const parentContainer = el.closest('#containerFiltros, #tabelaContainer');
+          if (parentContainer) parentContainer.classList.add('tour-highlight-parent');
+
+          const isLast = stepIndex === steps.length - 1;
+          const navHtml = \`
+              <div class="d-flex justify-content-between mt-3 pt-2 border-top border-custom align-items-center">
+                  <span class="text-white-50 fw-bold" style="font-size: 0.7rem;">\${stepIndex + 1} de \${steps.length}</span>
+                  <div>
+                      <button class="btn btn-sm btn-outline-secondary py-0 px-2 text-white shadow-sm" style="font-size: 0.7rem; pointer-events: auto;" onclick="encerrarTour()">Sair</button>
+                      <button class="btn btn-sm btn-primary py-0 px-2 fw-bold text-dark ms-1 shadow-sm" style="font-size: 0.7rem; pointer-events: auto;" onclick="mostrarPassoTour(\${stepIndex + 1})">\${isLast ? 'Concluir' : 'Próximo'}</button>
+                  </div>
+              </div>
+          \`;
+
+          const popover = new bootstrap.Popover(el, {
+              title: '<i class="ph-fill ph-info text-accent me-2"></i>' + step.title,
+              content: '<div style="font-size: 0.75rem;" class="text-white-50">' + step.content + '</div>' + navHtml,
+              placement: step.placement,
+              trigger: 'manual',
+              html: true,
+              sanitize: false,
+              customClass: 'tour-popover shadow-lg'
+          });
+
+          popover.show();
+          tourPopovers.push(popover);
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      };
+
+      window.encerrarTour = function() {
+          if (tourPopovers.length > 0) {
+              tourPopovers.forEach(p => p.dispose());
+              tourPopovers = [];
+          }
+          document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
+          document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
+          const backdrop = document.getElementById('tourBackdrop');
+          if (backdrop) backdrop.style.display = 'none';
+
+          const btnAjuda = document.getElementById('btnAjudaTour');
+          if (btnAjuda) btnAjuda.classList.remove('text-accent');
+          tourAtivo = false;
+      };
+
       // ==========================================
       // LÓGICA CASCATA DO FILTRO (MOTORISTA -> ANO -> MÊS)
       // ==========================================
       const filtrosData = ${JSON.stringify(filtrosData)};
       const nomesMesesJs = [
-        "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", 
+        "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
         "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
       ];
 
@@ -749,7 +1010,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           if (changedElement === 'relatorioMotorista' || !changedElement) {
               const anosDisponiveis = [...new Set(dadosFiltradosMot.map(f => f.ano))].sort((a,b) => b - a);
               const keepsAno = anosDisponiveis.includes(Number(anoSel));
-              
+
               selectAno.innerHTML = '<option value="">Todos</option>';
               anosDisponiveis.forEach(a => {
                   selectAno.innerHTML += \`<option value="\${a}" \${keepsAno && anoSel == a ? 'selected' : ''}>\${a}</option>\`;
@@ -776,23 +1037,23 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       if (selectMot && selectAno && selectMes) {
           selectMot.addEventListener('change', atualizaFiltros);
           selectAno.addEventListener('change', atualizaFiltros);
-          atualizaFiltros(); 
+          atualizaFiltros();
       }
 
       // =======================================================================
       // FUNÇÃO GENÉRICA DE TOASTS
       // =======================================================================
-      function mostrarToast(tipo, titulo, mensagem) {
+      window.mostrarToast = function(tipo, titulo, mensagem) {
           const toastEl = document.getElementById(tipo === 'sucesso' ? 'sucessoToast' : 'erroToast');
           if (toastEl) {
               document.getElementById(tipo === 'sucesso' ? 'sucessoTitulo' : 'erroTitulo').innerText = titulo;
               document.getElementById(tipo === 'sucesso' ? 'sucessoSub' : 'erroSub').innerText = mensagem;
-              
+
               const timerEl = document.getElementById(tipo === 'sucesso' ? 'sucessoTimer' : 'erroTimer');
               if (timerEl) {
                   timerEl.style.display = 'block';
                   timerEl.style.animation = 'none';
-                  timerEl.offsetHeight; 
+                  timerEl.offsetHeight;
                   timerEl.style.animation = 'shrinkToast 5s linear forwards';
               }
 
@@ -803,99 +1064,83 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   autohide: true,
                   delay: 5000
               });
-              
+
               toast.show();
           }
-      }
-
-      function mostrarToastCarregando(mensagem) {
-          const successToastEl = document.getElementById('sucessoToast');
-          document.getElementById('sucessoTitulo').innerText = "A Processar";
-          document.getElementById('sucessoSub').innerText = mensagem;
-          successToastEl.setAttribute('data-bs-autohide', 'false');
-
-          const timerEl = document.getElementById('sucessoTimer');
-          if (timerEl) timerEl.style.display = 'none';
-
-          const oldInstance = bootstrap.Toast.getInstance(successToastEl);
-          if (oldInstance) oldInstance.dispose();
-          const successToast = new bootstrap.Toast(successToastEl);
-          successToast.show();
-      }
+      };
 
       // =======================================================================
-      // SKELETON LOADING (MODO ESCURO)
+      // ACTIVITY INDICATOR (APPLE STYLE SPINNER) INDIVIDUAL POR CONTAINER E MODAL
       // =======================================================================
-      function gerarSkeletonCards(quantidade = 8) {
-          let html = '';
-          for(let i=0; i<quantidade; i++) {
-              html += \`
-              <div class="col-12 col-md-6 col-lg-4 col-xl-3">
-                <div class="card erp-card bg-custom-darker border-custom shadow-sm border-0 h-100 p-2">
-                  <div class="card-body p-2 d-flex flex-column">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                      <div class="skeleton-dark skeleton-text-view" style="width: 60%; margin: 0;"></div>
-                      <div class="skeleton-dark skeleton-text-view" style="width: 30%; height: 20px; border-radius: 10px; margin: 0;"></div>
-                    </div>
-                    <div class="mb-2 mt-2">
-                      <div class="skeleton-dark skeleton-text-view" style="width: 80%;"></div>
-                      <div class="skeleton-dark skeleton-text-view" style="width: 50%;"></div>
-                    </div>
-                    <div class="mt-auto border-top border-custom pt-2 d-flex justify-content-between align-items-center gap-2">
-                       <div class="skeleton-dark skeleton-btn-view" style="width: 60%;"></div>
-                       <div class="skeleton-dark skeleton-btn-view" style="width: 30%;"></div>
-                    </div>
-                  </div>
-                </div>
-              </div>\`;
-          }
-          return html;
+      function getAppleSpinner(scale = 1) {
+          return \`<div class="apple-spinner" style="transform: scale(\${scale});">
+                    <div></div><div></div><div></div><div></div><div></div><div></div>
+                    <div></div><div></div><div></div><div></div><div></div><div></div>
+                  </div>\`;
       }
 
-      function mostrarSkeletonGlobais() {
-          const cardContainer = document.querySelector('.content > .row.g-3');
-          const emptyState = document.querySelector('.content > .row.g-3 > .col-12.text-center');
+      function mostrarSpinnerLocal(elOrId, scale = 1.1) {
+          const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+          if (!el) return;
+          if (el.querySelector(':scope > .local-spinner-overlay')) return;
 
-          if (document.getElementById('skeleton-temp-container')) return;
-
-          const skeletonHTML = \`
-          <div id="skeleton-temp-container" class="row g-3 skeleton-container">
-              \${gerarSkeletonCards(8)}
-          </div>\`;
-
-          if (cardContainer && !cardContainer.classList.contains('skeleton-container')) {
-              cardContainer.style.display = 'none';
-              cardContainer.insertAdjacentHTML('beforebegin', skeletonHTML);
-          }
+          const overlay = document.createElement('div');
+          overlay.className = 'local-spinner-overlay';
+          overlay.innerHTML = getAppleSpinner(scale);
+          el.appendChild(overlay);
       }
 
-      function ocultarSkeletonGlobais() {
-          const tempSkeleton = document.getElementById('skeleton-temp-container');
-          if (tempSkeleton) tempSkeleton.remove();
-
-          const cardContainer = document.querySelector('.content > .row.g-3:not(.skeleton-container)');
-          if (cardContainer) cardContainer.style.display = 'flex';
+      function ocultarSpinnerLocal(elOrId) {
+          const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+          if (!el) return;
+          const overlay = el.querySelector(':scope > .local-spinner-overlay');
+          if (overlay) overlay.remove();
       }
 
-      mostrarSkeletonGlobais();
+      function mostrarLoadersContainers() {
+          mostrarSpinnerLocal('containerFiltros', 1);
+          mostrarSpinnerLocal('tabelaContainer', 1.2);
+      }
+
+      function ocultarLoadersContainers() {
+          ocultarSpinnerLocal('containerFiltros');
+          ocultarSpinnerLocal('tabelaContainer');
+      }
+
+      mostrarLoadersContainers();
 
       if (document.readyState === 'complete') {
-          setTimeout(ocultarSkeletonGlobais, 100);
+          setTimeout(ocultarLoadersContainers, 120);
       } else {
-          window.addEventListener('load', ocultarSkeletonGlobais);
+          window.addEventListener('load', ocultarLoadersContainers);
       }
 
       window.addEventListener('beforeunload', () => {
-          mostrarSkeletonGlobais();
+          mostrarLoadersContainers();
+      });
+
+      // Activity indicator breve ao abrir cada modal (edição, exclusão, novo, relatório)
+      document.addEventListener('show.bs.modal', function (event) {
+          const modalBody = event.target.querySelector('.modal-body');
+          if (modalBody) {
+              mostrarSpinnerLocal(modalBody, 1.1);
+          }
+      });
+
+      document.addEventListener('shown.bs.modal', function (event) {
+          const modalBody = event.target.querySelector('.modal-body');
+          if (modalBody) {
+              setTimeout(() => ocultarSpinnerLocal(modalBody), 150);
+          }
       });
 
       // =======================================================================
       // AJAX PARA FILTROS E PAGINAÇÃO (SEM RELOAD)
       // =======================================================================
-      async function prepararBuscaSimples(event, form, titleMsg) {
+      window.prepararBuscaSimples = async function(event, form, titleMsg) {
           if (event) event.preventDefault();
-          
-          mostrarSkeletonGlobais();
+
+          mostrarSpinnerLocal('tabelaContainer', 1.2);
 
           try {
               const formData = new FormData(form);
@@ -913,33 +1158,33 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   if (oldContent && newContent) {
                       oldContent.innerHTML = newContent.innerHTML;
                   }
-                  
+
                   atualizarModaisDinamicos(doc);
 
                   window.history.pushState({}, '', url);
-                  mostrarToast('sucesso', 'Busca Concluída!', titleMsg);
+                  window.mostrarToast('sucesso', 'Busca Concluída!', titleMsg);
               } else {
-                  mostrarToast('erro', 'Erro', 'Não foi possível realizar a busca.');
+                  window.mostrarToast('erro', 'Erro', 'Não foi possível realizar a busca.');
               }
           } catch (err) {
               console.error(err);
-              mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua rede e tente novamente.');
+              window.mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua rede e tente novamente.');
           } finally {
-              ocultarSkeletonGlobais();
+              ocultarSpinnerLocal('tabelaContainer');
           }
-      }
+      };
 
-      function limparFiltrosChecklist() {
+      window.limparFiltrosChecklist = function() {
           const form = document.getElementById('formFiltro');
           if (form) {
               form.querySelectorAll('input').forEach(i => i.value = '');
-              prepararBuscaSimples(null, form, 'Os filtros foram removidos!');
+              window.prepararBuscaSimples(null, form, 'Os filtros foram removidos!');
           }
-      }
+      };
 
-      async function navegarPagina(event, url) {
+      window.navegarPagina = async function(event, url) {
           event.preventDefault();
-          mostrarSkeletonGlobais();
+          mostrarSpinnerLocal('tabelaContainer', 1.2);
           try {
               const response = await fetch(url, { method: 'GET' });
               if (response.ok) {
@@ -952,19 +1197,19 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   if (oldContent && newContent) {
                       oldContent.innerHTML = newContent.innerHTML;
                   }
-                  
+
                   atualizarModaisDinamicos(doc);
 
                   window.history.pushState({}, '', url);
               } else {
-                  mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
+                  window.mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
               }
           } catch (err) {
-              mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
+              window.mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
           } finally {
-              ocultarSkeletonGlobais();
+              ocultarSpinnerLocal('tabelaContainer');
           }
-      }
+      };
 
       function atualizarModaisDinamicos(doc) {
           const staticModals = ['novoChecklistModal', 'relatorioModal', 'sidebarMenu'];
@@ -979,35 +1224,31 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       // =======================================================================
       // DOWNLOAD DE RELATÓRIO COM TOAST (Nativo via target="_blank")
       // =======================================================================
-      function iniciarDownloadRelatorio(form) {
+      window.iniciarDownloadRelatorio = function(form) {
           const modalEl = form.closest('.modal');
           if (modalEl) {
               const modal = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
               modal.hide();
           }
-          mostrarToast('sucesso', 'Download Iniciado!', 'O seu relatório Excel está sendo baixado.');
-      }
+          window.mostrarToast('sucesso', 'Download Iniciado!', 'O seu relatório Excel está sendo baixado.');
+      };
 
       // =======================================================================
       // SUBMISSÃO AJAX SEM RECARREGAR A PÁGINA (SUPORTA FOTOS) PARA CRUD
       // =======================================================================
       let isSubmitting = false;
 
-      async function prepararSubmissaoSimples(event, form, titleMsg) {
+      window.prepararSubmissaoSimples = async function(event, form, titleMsg) {
           if (event) event.preventDefault();
           if (isSubmitting) return;
 
           const modalEl = form.closest('.modal');
-          if (modalEl) {
-              const modal = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
-              modal.hide();
+          const modalBody = modalEl ? modalEl.querySelector('.modal-body') : null;
+
+          if (modalBody) {
+              mostrarSpinnerLocal(modalBody, 1.2);
           }
 
-          document.querySelectorAll('.modal-backdrop').forEach(b => b.remove());
-          document.body.classList.remove('modal-open');
-          document.body.style = '';
-
-          mostrarToastCarregando("Aguarde um momento...");
           isSubmitting = true;
 
           try {
@@ -1015,13 +1256,22 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
               const response = await fetch(form.action, {
                   method: form.method || 'POST',
-                  body: formData 
+                  body: formData
               });
 
               if (response.ok) {
                   const html = await response.text();
                   const parser = new DOMParser();
                   const doc = parser.parseFromString(html, 'text/html');
+
+                  if (modalEl) {
+                      const modal = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
+                      modal.hide();
+                  }
+
+                  document.querySelectorAll('.modal-backdrop').forEach(b => b.remove());
+                  document.body.classList.remove('modal-open');
+                  document.body.style = '';
 
                   const oldContent = document.querySelector('.content');
                   const newContent = doc.querySelector('.content');
@@ -1033,20 +1283,21 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
                   form.reset();
                   if (form.id === 'wizardForm') {
-                      resetWizard();
+                      window.resetWizard();
                   }
 
-                  mostrarToast('sucesso', 'Concluído!', titleMsg);
+                  window.mostrarToast('sucesso', 'Concluído!', titleMsg);
               } else {
-                  mostrarToast('erro', 'Erro', 'Não foi possível guardar os dados no servidor.');
+                  window.mostrarToast('erro', 'Erro', 'Não foi possível salvar os dados no servidor.');
               }
           } catch (err) {
               console.error(err);
-              mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua rede e tente novamente.');
+              window.mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua rede e tente novamente.');
           } finally {
+              if (modalBody) ocultarSpinnerLocal(modalBody);
               isSubmitting = false;
           }
-      }
+      };
 
       // ==========================================
       // LÓGICA DO WIZARD ANIMADO
@@ -1056,36 +1307,32 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       function showTab(n) {
         const steps = document.getElementsByClassName("wizard-step");
         if(steps.length === 0) return;
-        
+
         for (let i = 0; i < steps.length; i++) {
           steps[i].classList.remove("active");
         }
         steps[n].classList.add("active");
-        
+
         const title = steps[n].getAttribute("data-title");
         const stepTitle = document.getElementById("stepTitle");
         if(stepTitle) stepTitle.innerText = "Passo " + (n + 1) + " de " + steps.length + " - " + title;
-        
+
         const progress = ((n + 1) / steps.length) * 100;
         const progressBar = document.getElementById("progressBar");
         if(progressBar) progressBar.style.width = progress + "%";
 
         const prevBtn = document.getElementById("prevBtn");
         if (prevBtn) {
-            if (n === 0) {
-              prevBtn.style.display = "none";
-            } else {
-              prevBtn.style.display = "inline-block";
-            }
+            prevBtn.style.display = n === 0 ? "none" : "inline-block";
         }
 
         const nextBtn = document.getElementById("nextBtn");
         if (nextBtn) {
             if (n === (steps.length - 1)) {
-              nextBtn.innerHTML = 'Finalizar e Enviar <i class="fa-solid fa-check ms-1"></i>';
+              nextBtn.innerHTML = 'Finalizar e Enviar <i class="ph-bold ph-check ms-1"></i>';
               nextBtn.classList.replace("btn-primary", "btn-success");
             } else {
-              nextBtn.innerHTML = 'Próximo <i class="fa-solid fa-chevron-right ms-1"></i>';
+              nextBtn.innerHTML = 'Próximo <i class="ph-bold ph-caret-right ms-1"></i>';
               nextBtn.classList.replace("btn-success", "btn-primary");
             }
         }
@@ -1107,33 +1354,33 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         return valid;
       }
 
-      function nextPrev(n) {
+      window.nextPrev = function(n) {
         const steps = document.getElementsByClassName("wizard-step");
         if (n === 1 && !validateForm(currentTab)) return false;
         currentTab = currentTab + n;
-        
+
         if (currentTab >= steps.length) {
           const form = document.getElementById("wizardForm");
-          prepararSubmissaoSimples(null, form, 'Checklist Registrado!');
+          window.prepararSubmissaoSimples(null, form, 'Checklist Registrado!');
           return false;
         }
         showTab(currentTab);
-      }
+      };
 
-      function resetWizard() {
+      window.resetWizard = function() {
         currentTab = 0;
         showTab(0);
-      }
+      };
 
       window.addEventListener('load', () => {
-        resetWizard(); 
+        window.resetWizard();
         const modalEl = document.getElementById('novoChecklistModal');
         if(modalEl) {
            modalEl.addEventListener('hidden.bs.modal', function () {
              if (!isSubmitting) {
                const formW = document.getElementById("wizardForm");
                if(formW) formW.reset();
-               resetWizard();
+               window.resetWizard();
              }
            });
         }

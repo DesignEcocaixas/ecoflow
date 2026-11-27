@@ -86,7 +86,8 @@ router.get("/diaristas", async (req, res) => {
 
 // NOVA ROTA POST: ATUALIZAR CATEGORIAS DE DIÁRIAS DINAMICAMENTE
 router.post("/diaristas/categorias", async (req, res) => {
-    if (!req.session.user || req.session.user.tipo_usuario !== 'admin') {
+    const tipoUsuario = (req.session.user?.tipo_usuario || '').toLowerCase();
+    if (!req.session.user || !['admin', 'financeiro'].includes(tipoUsuario)) {
         return res.status(403).json({ success: false, message: "Acesso restrito." });
     }
 

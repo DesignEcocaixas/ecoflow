@@ -142,7 +142,6 @@ router.get('/exportar/historico', async (req, res) => {
             let clienteAnterior = null;
 
             rotativa.forEach(d => {
-                // Insere uma linha em branco apenas quando mudar de cliente
                 if (clienteAnterior && d.cliente !== clienteAnterior) {
                     sheetRot.addRow({});
                 }
@@ -324,7 +323,6 @@ router.get('/exportar/historico', async (req, res) => {
             let clienteAnterior = null;
 
             rotativa.forEach(d => {
-                // Insere uma linha em branco apenas quando mudar de cliente
                 if (clienteAnterior && d.cliente !== clienteAnterior) {
                     sheetRot.addRow({});
                 }
@@ -424,7 +422,6 @@ router.get('/exportar/historico', async (req, res) => {
             });
         }
 
-        // Se por algum motivo a data não tiver registros nas duas tabelas (caso raro), previne corrupção de excel vazio
         if (rotativa.length === 0 && flexo.length === 0) {
             return res.status(404).send("Nenhum dado encontrado para a data especificada.");
         }
@@ -444,21 +441,18 @@ router.get('/exportar/historico', async (req, res) => {
 router.post('/importar', uploadProducao.single('planilha'), async (req, res) => {
     if (!req.file) return res.redirect('/producao?erro=arquivo');
 
-    // O req.file.path já aponta corretamente para a nova subpasta "producao/importacoes" com o caminho absoluto
     const caminhoArquivo = req.file.path;
-    const lote = Date.now(); // Gera o ID único da importação
+    const lote = Date.now();
     const pythonPath = process.platform === "win32" ? `"C:\\Python313\\python.exe"` : "python3";
 
     exec(`${pythonPath} app.py "${caminhoArquivo}" ${lote}`, async (error, stdout, stderr) => {
         console.log('----- OUTPUT DO PYTHON -----');
         console.log(stdout);
 
-        // Verifica se houve erro de execução ou erro tratado pelo Python
         if (error || stdout.includes("Erro:")) {
             console.error('----- ERRO DO PYTHON -----');
             console.error(error || stdout);
 
-            // Em caso de erro, removemos apenas a "metade" que tentou entrar
             await db.promise().query('DELETE FROM pedidos_rotativa WHERE lote = ?', [lote]);
             await db.promise().query('DELETE FROM pedidos_flexografica WHERE lote = ?', [lote]);
 
@@ -466,11 +460,9 @@ router.post('/importar', uploadProducao.single('planilha'), async (req, res) => 
         }
 
         try {
-            // MÁGICA AQUI: Arquiva (limpa do painel) todos os dados que estavam ativos antes desta importação
             await db.promise().query('UPDATE pedidos_rotativa SET ativo = 0 WHERE ativo = 1 AND lote != ?', [lote]);
             await db.promise().query('UPDATE pedidos_flexografica SET ativo = 0 WHERE ativo = 1 AND lote != ?', [lote]);
 
-            // Redireciona com sucesso
             res.redirect('/producao?sucesso=1');
         } catch (dbErr) {
             console.error('[ERRO DB UPDATE ATIVO]', dbErr);
@@ -493,7 +485,6 @@ router.post('/status/:tipo/:id', isLogged, async (req, res) => {
 //LIMPAR ORDENS DE PRODUÇÃO DO PAINEL
 router.post('/limpar', async (req, res) => {
     try {
-        // Em vez de TRUNCATE, marcamos como inativo
         await db.promise().query('UPDATE pedidos_rotativa SET ativo = 0 WHERE ativo = 1');
         await db.promise().query('UPDATE pedidos_flexografica SET ativo = 0 WHERE ativo = 1');
 
@@ -504,18 +495,48 @@ router.post('/limpar', async (req, res) => {
     }
 });
 
-//EXPORTAR EXCEL DE ORDENS DA ROTATIVA
+// Helper para extrair o valor do critério de agrupamento (quebra de linha no Excel)
+function extrairValorAgrupamento(d, chave) {
+    if (chave === 'data') {
+        if (!d.previsao_faturamento) return '';
+        const dt = new Date(d.previsao_faturamento);
+        return isNaN(dt) ? '' : dt.toISOString().split('T')[0];
+    }
+    if (chave === 'modelo') return d.modelo || '';
+    if (chave === 'tamanho') return d.tamanho || '';
+    if (chave === 'vendedor') return d.vendedor || '';
+    if (chave === 'material') return d.material || '';
+    if (chave === 'qtd_cores') return d.qtd_cores ?? '';
+    return d.cliente || '';
+}
+
+//EXPORTAR EXCEL DE ORDENS DA ROTATIVA (ATÉ 3 FILTROS DE ORDENAÇÃO/AGRUPAMENTO)
 router.get('/exportar/rotativa', async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
-    const agrupamento = req.query.agrupamento || 'cliente';
+    const agrupamentoQuery = req.query.agrupamento || 'cliente';
     const colunasQuery = req.query.colunas;
 
     try {
-        let ordencaoSql = "previsao_faturamento ASC, cliente ASC";
-        if (agrupamento === 'cliente') ordencaoSql = "cliente ASC, previsao_faturamento ASC";
-        if (agrupamento === 'data') ordencaoSql = "previsao_faturamento ASC, cliente ASC";
-        if (agrupamento === 'modelo') ordencaoSql = "modelo ASC, cliente ASC";
-        if (agrupamento === 'tamanho') ordencaoSql = "tamanho ASC, cliente ASC";
+        const camposOrdenacaoMap = {
+            cliente: 'cliente ASC',
+            data: 'previsao_faturamento ASC',
+            modelo: 'modelo ASC',
+            tamanho: 'tamanho ASC',
+            vendedor: 'vendedor ASC'
+        };
+
+        const agrupamentosLista = [...new Set(
+            String(agrupamentoQuery)
+                .split(',')
+                .map(s => s.trim())
+                .filter(k => camposOrdenacaoMap[k])
+        )].slice(0, 3);
+
+        if (agrupamentosLista.length === 0) agrupamentosLista.push('cliente');
+
+        const criteriosSql = agrupamentosLista.map(k => camposOrdenacaoMap[k]);
+        if (!agrupamentosLista.includes('cliente')) criteriosSql.push('cliente ASC');
+        const ordencaoSql = criteriosSql.join(', ');
 
         const [dados] = await db.promise().query(`
             SELECT cliente, vendedor, modelo, tamanho, quantidade, previsao_faturamento, status_producao
@@ -572,13 +593,11 @@ router.get('/exportar/rotativa', async (req, res) => {
             cell.alignment = { horizontal: 'center', vertical: 'middle' };
         });
 
+        const agrupamentoPrincipal = agrupamentosLista[0];
         let valorAnterior = null;
 
         dados.forEach(d => {
-            let valorAtual = d.cliente;
-            if (agrupamento === 'data') valorAtual = d.previsao_faturamento ? new Date(d.previsao_faturamento).getTime() : null;
-            else if (agrupamento === 'modelo') valorAtual = d.modelo;
-            else if (agrupamento === 'tamanho') valorAtual = d.tamanho;
+            const valorAtual = extrairValorAgrupamento(d, agrupamentoPrincipal);
 
             if (valorAnterior !== null && valorAtual !== valorAnterior) {
                 sheet.addRow({});
@@ -619,18 +638,35 @@ router.get('/exportar/rotativa', async (req, res) => {
     }
 });
 
-//EXPORTAR EXCEL DE ORDENS DA FLEXOGRAFICA
+//EXPORTAR EXCEL DE ORDENS DA FLEXOGRAFICA (ATÉ 3 FILTROS DE ORDENAÇÃO/AGRUPAMENTO)
 router.get('/exportar/flexografica', async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
-    const agrupamento = req.query.agrupamento || 'cliente';
+    const agrupamentoQuery = req.query.agrupamento || 'cliente';
     const colunasQuery = req.query.colunas;
 
     try {
-        let ordencaoSql = "previsao_faturamento ASC, cliente ASC";
-        if (agrupamento === 'cliente') ordencaoSql = "cliente ASC, previsao_faturamento ASC";
-        if (agrupamento === 'data') ordencaoSql = "previsao_faturamento ASC, cliente ASC";
-        if (agrupamento === 'modelo') ordencaoSql = "modelo ASC, cliente ASC";
-        if (agrupamento === 'tamanho') ordencaoSql = "tamanho ASC, cliente ASC";
+        const camposOrdenacaoMap = {
+            cliente: 'cliente ASC',
+            data: 'previsao_faturamento ASC',
+            modelo: 'modelo ASC',
+            tamanho: 'tamanho ASC',
+            vendedor: 'vendedor ASC',
+            material: 'material ASC',
+            qtd_cores: 'qtd_cores ASC'
+        };
+
+        const agrupamentosLista = [...new Set(
+            String(agrupamentoQuery)
+                .split(',')
+                .map(s => s.trim())
+                .filter(k => camposOrdenacaoMap[k])
+        )].slice(0, 3);
+
+        if (agrupamentosLista.length === 0) agrupamentosLista.push('cliente');
+
+        const criteriosSql = agrupamentosLista.map(k => camposOrdenacaoMap[k]);
+        if (!agrupamentosLista.includes('cliente')) criteriosSql.push('cliente ASC');
+        const ordencaoSql = criteriosSql.join(', ');
 
         const [dados] = await db.promise().query(`
             SELECT cliente, vendedor, modelo, tamanho, material,
@@ -692,13 +728,11 @@ router.get('/exportar/flexografica', async (req, res) => {
             cell.alignment = { horizontal: 'center', vertical: 'middle' };
         });
 
+        const agrupamentoPrincipal = agrupamentosLista[0];
         let valorAnterior = null;
 
         dados.forEach(d => {
-            let valorAtual = d.cliente;
-            if (agrupamento === 'data') valorAtual = d.previsao_faturamento ? new Date(d.previsao_faturamento).getTime() : null;
-            else if (agrupamento === 'modelo') valorAtual = d.modelo;
-            else if (agrupamento === 'tamanho') valorAtual = d.tamanho;
+            const valorAtual = extrairValorAgrupamento(d, agrupamentoPrincipal);
 
             if (valorAnterior !== null && valorAtual !== valorAnterior) {
                 sheet.addRow({});
@@ -742,7 +776,6 @@ router.get('/exportar/flexografica', async (req, res) => {
 router.post("/producao/integrar-kanban", async (req, res) => {
     if (!req.session.user) return res.status(401).json({ success: false, message: "Não autorizado" });
 
-    // Recebemos 'tipo' e a nova configuração 'agrupamento'
     const { ordens_ids, tipo, agrupamento = 'cliente' } = req.body;
     const usuarioNome = req.session.user.nome;
 
@@ -754,11 +787,9 @@ router.post("/producao/integrar-kanban", async (req, res) => {
     }
 
     try {
-        // 1. Encontra o Espaço "Produção"
         const [[espaco]] = await db.promise().query("SELECT id FROM espacos_trabalho WHERE nome = 'Produção' LIMIT 1");
         if (!espaco) return res.status(404).json({ success: false, message: "Espaço de trabalho 'Produção' não encontrado." });
 
-        // Define a coluna alvo com base no setor
         const nomeColuna = tipo === 'flexo' ? 'Pintura' : 'Corte';
 
         const [[coluna]] = await db.promise().query("SELECT id FROM kanban_colunas WHERE espaco_id = ? AND titulo = ? LIMIT 1", [espaco.id, nomeColuna]);
@@ -766,7 +797,6 @@ router.post("/producao/integrar-kanban", async (req, res) => {
 
         const colunaId = coluna.id;
 
-        // 2. Define a tabela correta e busca as ordens selecionadas
         const tabela = tipo === 'flexo' ? 'pedidos_flexografica' : 'pedidos_rotativa';
         const [ordens] = await db.promise().query(`SELECT * FROM ${tabela} WHERE id IN (?)`, [ordens_ids]);
 
@@ -774,11 +804,10 @@ router.post("/producao/integrar-kanban", async (req, res) => {
             return res.status(404).json({ success: false, message: "As ordens solicitadas não foram encontradas." });
         }
 
-        // 3. Agrupamento Dinâmico (Cliente, Data, Modelo ou Tamanho)
         const ordensAgrupadas = {};
         for (const ordem of ordens) {
             let chaveGrupo = 'Indefinido';
-            
+
             if (agrupamento === 'data') {
                 if (ordem.previsao_faturamento) {
                     const d = new Date(ordem.previsao_faturamento);
@@ -799,7 +828,6 @@ router.post("/producao/integrar-kanban", async (req, res) => {
             ordensAgrupadas[chaveGrupo].push(ordem);
         }
 
-        // 4. Cria os cards agrupados
         for (const chave in ordensAgrupadas) {
             const pedidosDoCliente = ordensAgrupadas[chave];
             const tituloCard = chave;
@@ -807,7 +835,6 @@ router.post("/producao/integrar-kanban", async (req, res) => {
             let descricaoCard = `<strong>Vendedor(es):</strong> ${[...new Set(pedidosDoCliente.map(p => p.vendedor).filter(Boolean))].join(', ') || '-'}<br><br>`;
             descricaoCard += `<strong>--- PEDIDOS DESTE GRUPO ---</strong><br><br>`;
 
-            // Monta a descrição do card dinâmica por setor
             pedidosDoCliente.forEach((pedido, index) => {
                 descricaoCard += `
                     <div style="margin-bottom: 10px; border-left: 2px solid #08c068; padding-left: 8px;">
@@ -816,7 +843,6 @@ router.post("/producao/integrar-kanban", async (req, res) => {
                         <strong>Modelo:</strong> ${pedido.modelo || '-'}<br>
                         <strong>Tamanho:</strong> ${pedido.tamanho || '-'}<br>`;
 
-                // Só adiciona Material e Cores se for da Flexográfica
                 if (tipo === 'flexo') {
                     descricaoCard += `
                         <strong>Material:</strong> ${pedido.material || '-'}<br>

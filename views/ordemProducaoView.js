@@ -71,7 +71,6 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
       if (!ordem.previsao_faturamento) return;
       try {
           let d = new Date(ordem.previsao_faturamento);
-          // Ajuste de fuso horário
           d = new Date(d.getTime() + d.getTimezoneOffset() * 60000);
           const dataStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
           
@@ -742,15 +741,22 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
 
                   <hr class="border-custom my-3">
                   
+                  <!-- MÚLTIPLOS FILTROS DE AGRUPAMENTO / ORDENAÇÃO (ATÉ 3) -->
                   <div class="mb-3">
-                      <label class="form-label text-white-50 fw-bold mb-2" style="font-size: 0.75rem;"><i class="ph-bold ph-list me-1"></i> Agrupar e Ordenar linhas por:</label>
-                      <select name="agrupamento" id="selectAgrupamentoExport" class="form-select form-select-sm bg-custom-darker border-custom text-white shadow-sm" onchange="onAlterarConfigExport()">
-                          <option value="cliente" selected>Cliente (Padrão)</option>
-                          <option value="data">Data de Faturamento</option>
-                          <option value="modelo">Modelo</option>
-                          <option value="tamanho">Tamanho</option>
-                      </select>
-                      <small class="text-muted mt-2 d-block" style="font-size: 0.65rem;">O sistema irá criar automaticamente uma linha em branco para separar cada grupo no Excel.</small>
+                      <div class="d-flex justify-content-between align-items-center mb-2">
+                          <label class="form-label text-white-50 fw-bold mb-0" style="font-size: 0.75rem;">
+                              <i class="ph-bold ph-funnel me-1"></i> Agrupar e Ordenar linhas por:
+                              <span class="badge bg-custom-darker border border-custom text-accent ms-1" id="badgeQtdFiltrosExport" style="font-size: 0.65rem;">1/3</span>
+                          </label>
+                          <button type="button" id="btnAddFiltroExport" class="btn btn-link btn-sm text-accent text-decoration-none p-0 fw-bold" style="font-size: 0.72rem;" onclick="adicionarFiltroExport()">
+                              <i class="ph-bold ph-plus-circle me-1"></i> Adicionar filtro
+                          </button>
+                      </div>
+                      <input type="hidden" name="agrupamento" id="hiddenAgrupamentoExport">
+                      <div id="containerFiltrosExport" class="d-flex flex-column gap-2">
+                          <!-- Preenchido via JS (até 3 selects) -->
+                      </div>
+                      <small class="text-muted mt-2 d-block" style="font-size: 0.65rem;">O 1º filtro separa os grupos com linha em branco no Excel; o 2º e 3º refinam a ordenação dentro de cada grupo.</small>
                   </div>
                   
                   <hr class="border-custom my-3">
@@ -763,7 +769,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
                           </button>
                       </div>
                       <input type="hidden" name="colunas" id="hiddenColunasExport">
-                      <div id="sortableColunasExport" class="d-flex flex-column gap-2" style="max-height: 240px; overflow-y: auto; padding-right: 4px;">
+                      <div id="sortableColunasExport" class="d-flex flex-column gap-2" style="max-height: 220px; overflow-y: auto; padding-right: 4px;">
                           <!-- Preenchido via JS em formato de lista -->
                       </div>
                       <small class="text-muted mt-3 d-block" style="font-size: 0.65rem;">Arraste os itens para ordenar (de cima para baixo = esquerda para direita no Excel) e desmarque as colunas que não deseja incluir.</small>
@@ -1022,8 +1028,10 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     };
 
     // =======================================================================
-    // CONFIGURAÇÃO DO RELATÓRIO EXCEL (LISTA SORTABLE + CHECKBOX + 2 SLOTS)
+    // CONFIGURAÇÃO DO RELATÓRIO EXCEL (ATÉ 3 FILTROS + LISTA SORTABLE + 2 SLOTS)
     // =======================================================================
+    const MAX_FILTROS_EXPORT = 3;
+
     const colunasDisponiveis = {
         rotativa: [
             { key: 'cliente', label: 'Cliente' },
@@ -1048,15 +1056,28 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         ]
     };
 
-    const labelsAgrupamento = {
-        cliente: 'Cliente',
-        data: 'Data',
-        modelo: 'Modelo',
-        tamanho: 'Tamanho'
+    const filtrosExportDisponiveis = {
+        rotativa: [
+            { key: 'cliente', label: 'Cliente', short: 'Cliente' },
+            { key: 'data', label: 'Data de Faturamento', short: 'Data' },
+            { key: 'modelo', label: 'Modelo', short: 'Modelo' },
+            { key: 'tamanho', label: 'Tamanho', short: 'Tam.' },
+            { key: 'vendedor', label: 'Vendedor', short: 'Vend.' }
+        ],
+        flexo: [
+            { key: 'cliente', label: 'Cliente', short: 'Cliente' },
+            { key: 'data', label: 'Data de Faturamento', short: 'Data' },
+            { key: 'modelo', label: 'Modelo', short: 'Modelo' },
+            { key: 'tamanho', label: 'Tamanho', short: 'Tam.' },
+            { key: 'vendedor', label: 'Vendedor', short: 'Vend.' },
+            { key: 'material', label: 'Material', short: 'Mat.' },
+            { key: 'qtd_cores', label: 'Qtd Cores', short: 'Cores' }
+        ]
     };
 
     let sortableExport = null;
     let tipoExportacaoAtual = null;
+    let filtrosExportAtuais = ['cliente'];
     let slotEditandoIndex = null;
     let slotAtivoIndex = null;
 
@@ -1075,6 +1096,20 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
 
     function getStorageKeySlots(tipo) {
         return 'ecoflow_export_slots_' + tipo;
+    }
+
+    function normalizarAgrupamentos(tipo, configObj) {
+        const opcoesValidas = new Set((filtrosExportDisponiveis[tipo] || []).map(f => f.key));
+        let lista = [];
+
+        if (configObj && Array.isArray(configObj.agrupamentos)) {
+            lista = configObj.agrupamentos;
+        } else if (configObj && typeof configObj.agrupamento === 'string') {
+            lista = configObj.agrupamento.split(',').map(s => s.trim());
+        }
+
+        const unicos = [...new Set(lista.filter(k => opcoesValidas.has(k)))].slice(0, MAX_FILTROS_EXPORT);
+        return unicos.length > 0 ? unicos : ['cliente'];
     }
 
     function normalizarConfigExport(tipo, configObj) {
@@ -1103,8 +1138,10 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
             }
         });
 
+        const agrupamentos = normalizarAgrupamentos(tipo, configObj);
         return {
-            agrupamento: (configObj && configObj.agrupamento) ? configObj.agrupamento : 'cliente',
+            agrupamentos: agrupamentos,
+            agrupamento: agrupamentos.join(','),
             colunas: resultadoCols
         };
     }
@@ -1149,9 +1186,10 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
             };
         });
 
-        const selectAgrupamento = document.getElementById('selectAgrupamentoExport');
+        const agrupamentosAtuais = [...filtrosExportAtuais].slice(0, MAX_FILTROS_EXPORT);
         return {
-            agrupamento: selectAgrupamento ? selectAgrupamento.value : 'cliente',
+            agrupamentos: agrupamentosAtuais,
+            agrupamento: agrupamentosAtuais.join(','),
             colunas: colunasAtuais
         };
     }
@@ -1180,6 +1218,80 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         window.onAlterarConfigExport();
     };
 
+    function renderizarFiltrosExport(tipo) {
+        const container = document.getElementById('containerFiltrosExport');
+        const badgeQtd = document.getElementById('badgeQtdFiltrosExport');
+        const btnAdd = document.getElementById('btnAddFiltroExport');
+        if (!container) return;
+
+        const opcoes = filtrosExportDisponiveis[tipo] || [];
+        const podeRemover = filtrosExportAtuais.length > 1;
+
+        container.innerHTML = filtrosExportAtuais.map((chaveAtual, idx) => {
+            const badgeClass = idx === 0
+                ? 'bg-success bg-opacity-10 text-accent border border-success border-opacity-50'
+                : 'bg-custom-dark text-white-50 border border-custom';
+
+            const optionsHtml = opcoes.map(opt => {
+                const usadoEmOutro = filtrosExportAtuais.includes(opt.key) && opt.key !== chaveAtual;
+                return \`<option value="\${opt.key}" \${opt.key === chaveAtual ? 'selected' : ''} \${usadoEmOutro ? 'disabled' : ''}>\${opt.label}</option>\`;
+            }).join('');
+
+            return \`
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge \${badgeClass} fw-bold flex-shrink-0" style="width: 30px; font-size: 0.68rem;">\${idx + 1}º</span>
+                <select class="form-select form-select-sm bg-custom-darker border-custom text-white shadow-sm flex-grow-1" onchange="alterarFiltroExport(\${idx}, this.value)">
+                    \${optionsHtml}
+                </select>
+                \${podeRemover ? \`
+                <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger px-2 py-1 flex-shrink-0" onclick="removerFiltroExport(\${idx})" title="Remover \${idx + 1}º filtro">
+                    <i class="ph-bold ph-x" style="font-size: 0.75rem;"></i>
+                </button>
+                \` : ''}
+            </div>\`;
+        }).join('');
+
+        if (badgeQtd) {
+            badgeQtd.innerText = \`\${filtrosExportAtuais.length}/\${MAX_FILTROS_EXPORT}\`;
+        }
+        if (btnAdd) {
+            const atingiuLimite = filtrosExportAtuais.length >= MAX_FILTROS_EXPORT || filtrosExportAtuais.length >= opcoes.length;
+            btnAdd.style.display = atingiuLimite ? 'none' : 'inline-block';
+        }
+    }
+
+    window.adicionarFiltroExport = function() {
+        if (!tipoExportacaoAtual || filtrosExportAtuais.length >= MAX_FILTROS_EXPORT) return;
+        const opcoes = filtrosExportDisponiveis[tipoExportacaoAtual] || [];
+        const proxima = opcoes.find(opt => !filtrosExportAtuais.includes(opt.key));
+        if (!proxima) return;
+
+        filtrosExportAtuais.push(proxima.key);
+        renderizarFiltrosExport(tipoExportacaoAtual);
+        window.onAlterarConfigExport();
+    };
+
+    window.removerFiltroExport = function(idx) {
+        if (!tipoExportacaoAtual || filtrosExportAtuais.length <= 1) return;
+        filtrosExportAtuais.splice(idx, 1);
+        renderizarFiltrosExport(tipoExportacaoAtual);
+        window.onAlterarConfigExport();
+    };
+
+    window.alterarFiltroExport = function(idx, novoValor) {
+        if (!tipoExportacaoAtual) return;
+        filtrosExportAtuais[idx] = novoValor;
+        renderizarFiltrosExport(tipoExportacaoAtual);
+        window.onAlterarConfigExport();
+    };
+
+    function formatarResumoFiltrosSlot(tipo, slot) {
+        const lista = normalizarAgrupamentos(tipo, slot);
+        const opcoes = filtrosExportDisponiveis[tipo] || [];
+        const mapShort = new Map(opcoes.map(o => [o.key, o.short]));
+        return lista.map(k => mapShort.get(k) || k).join(' → ');
+    }
+
     function renderizarSlotsExport(tipo) {
         const container = document.getElementById('containerSlotsExport');
         if (!container) return;
@@ -1203,16 +1315,16 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
             const isActive = slotAtivoIndex === idx;
             const nomeSeguro = escapeHtmlSafe(slot.nome);
             const qtdMarcadas = Array.isArray(slot.colunas) ? slot.colunas.filter(c => c.checked !== false).length : 0;
-            const agrupTexto = labelsAgrupamento[slot.agrupamento] || 'Cliente';
+            const filtrosResumo = formatarResumoFiltrosSlot(tipo, slot);
 
             return \`
             <div class="col-6">
-                <div class="p-2 rounded bg-custom-darker border slot-preset-filled \${isActive ? 'slot-preset-active' : 'border-custom'} d-flex align-items-center justify-content-between gap-1 cursor-pointer" onclick="aplicarSlotExport(\${idx})" title="Clique para aplicar: \${nomeSeguro}">
+                <div class="p-2 rounded bg-custom-darker border slot-preset-filled \${isActive ? 'slot-preset-active' : 'border-custom'} d-flex align-items-center justify-content-between gap-1 cursor-pointer" onclick="aplicarSlotExport(\${idx})" title="\${nomeSeguro} (\${filtrosResumo})">
                     <div class="overflow-hidden">
                         <span class="d-block text-white fw-bold text-truncate" style="font-size: 0.74rem;">
                             <i class="ph-fill ph-bookmark-simple \${isActive ? 'text-accent' : 'text-white-50'} me-1"></i>\${nomeSeguro}
                         </span>
-                        <span class="d-block text-muted text-truncate" style="font-size: 0.63rem;">\${qtdMarcadas} col. • \${agrupTexto}</span>
+                        <span class="d-block text-muted text-truncate" style="font-size: 0.63rem;">\${qtdMarcadas} col. • \${filtrosResumo}</span>
                     </div>
                     <div class="d-flex align-items-center gap-1 flex-shrink-0" onclick="event.stopPropagation();">
                         <button type="button" class="btn btn-link p-0 text-white-50 slot-action-btn" onclick="abrirEditorSlot(\${idx})" title="Atualizar com filtro atual / Renomear">
@@ -1280,6 +1392,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         const slots = carregarSlotsExport(tipoExportacaoAtual);
         slots[slotEditandoIndex] = {
             nome: nome,
+            agrupamentos: estadoAtual.agrupamentos,
             agrupamento: estadoAtual.agrupamento,
             colunas: estadoAtual.colunas
         };
@@ -1300,9 +1413,11 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         if (!slot) return;
 
         const configNormalizada = normalizarConfigExport(tipoExportacaoAtual, slot);
+        filtrosExportAtuais = [...configNormalizada.agrupamentos];
         slotAtivoIndex = idx;
 
         window.cancelarEdicaoSlot();
+        renderizarFiltrosExport(tipoExportacaoAtual);
         renderizarListaColunasExport(tipoExportacaoAtual, configNormalizada);
         window.salvarPreferenciasExportacao();
         renderizarSlotsExport(tipoExportacaoAtual);
@@ -1326,10 +1441,8 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
 
     function renderizarListaColunasExport(tipo, configCustom = null) {
         const prefs = configCustom || carregarPreferenciasExportacao(tipo);
-        const selectAgrupamento = document.getElementById('selectAgrupamentoExport');
-        if (selectAgrupamento) {
-            selectAgrupamento.value = prefs.agrupamento;
-        }
+        filtrosExportAtuais = [...prefs.agrupamentos];
+        renderizarFiltrosExport(tipo);
 
         const container = document.getElementById('sortableColunasExport');
         container.innerHTML = prefs.colunas.map((c, idx) => \`
@@ -1365,7 +1478,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         window.cancelarEdicaoSlot();
         renderizarListaColunasExport(tipoExportacaoAtual);
         renderizarSlotsExport(tipoExportacaoAtual);
-        mostrarToast('sucesso', 'Padrão Restaurado', 'A ordem e seleção de colunas foram redefinidas.');
+        mostrarToast('sucesso', 'Padrão Restaurado', 'Os filtros, a ordem e a seleção de colunas foram redefinidos.');
     };
 
     window.abrirConfigExportacao = function(tipo) {
@@ -1376,8 +1489,8 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         const form = document.getElementById('formExportacaoExcel');
         form.action = '/exportar/' + (tipo === 'rotativa' ? 'rotativa' : 'flexografica');
         
-        renderizarSlotsExport(tipo);
         renderizarListaColunasExport(tipo);
+        renderizarSlotsExport(tipo);
 
         const modalSugestao = bootstrap.Modal.getInstance(document.getElementById('modalSugestaoDownload'));
         if(modalSugestao) modalSugestao.hide();
@@ -1410,6 +1523,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         }
 
         window.salvarPreferenciasExportacao();
+        document.getElementById('hiddenAgrupamentoExport').value = filtrosExportAtuais.join(',');
         document.getElementById('hiddenColunasExport').value = keysMarcadas.join(',');
         
         const formData = new FormData(form);

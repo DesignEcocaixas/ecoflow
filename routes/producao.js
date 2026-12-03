@@ -549,12 +549,15 @@ router.get('/exportar/rotativa', async (req, res) => {
 
         let colKeys = ['cliente', 'vendedor', 'modelo', 'tamanho', 'quantidade', 'previsao_faturamento', 'operador'];
         if (colunasQuery) {
-            colKeys = colunasQuery.split(',').filter(k => colunasMap[k]);
+            const filtradas = colunasQuery.split(',').filter(k => colunasMap[k]);
+            if (filtradas.length > 0) colKeys = filtradas;
         }
         sheet.columns = colKeys.map(k => colunasMap[k]);
 
         sheet.insertRow(1, []);
-        sheet.mergeCells(1, 1, 1, sheet.columns.length);
+        if (sheet.columns.length > 1) {
+            sheet.mergeCells(1, 1, 1, sheet.columns.length);
+        }
 
         const tituloCell = sheet.getCell('A1');
         tituloCell.value = `ROTATIVA/PLANA - ${dataFormatada}`;
@@ -590,13 +593,13 @@ router.get('/exportar/rotativa', async (req, res) => {
             valorAnterior = valorAtual;
         });
 
-        if (sheet.getColumn('previsao_faturamento')) {
+        if (colKeys.includes('previsao_faturamento')) {
             sheet.getColumn('previsao_faturamento').numFmt = 'dd/mm/yyyy';
             sheet.getColumn('previsao_faturamento').alignment = { horizontal: 'center' };
         }
-        if (sheet.getColumn('modelo')) sheet.getColumn('modelo').alignment = { horizontal: 'center' };
-        if (sheet.getColumn('tamanho')) sheet.getColumn('tamanho').alignment = { horizontal: 'center' };
-        if (sheet.getColumn('quantidade')) sheet.getColumn('quantidade').alignment = { horizontal: 'center' };
+        if (colKeys.includes('modelo')) sheet.getColumn('modelo').alignment = { horizontal: 'center' };
+        if (colKeys.includes('tamanho')) sheet.getColumn('tamanho').alignment = { horizontal: 'center' };
+        if (colKeys.includes('quantidade')) sheet.getColumn('quantidade').alignment = { horizontal: 'center' };
 
         sheet.eachRow((row) => {
             row.eachCell((cell) => {
@@ -666,12 +669,16 @@ router.get('/exportar/flexografica', async (req, res) => {
 
         let colKeys = ['cliente', 'vendedor', 'modelo', 'tamanho', 'material', 'qtd_cores', 'cor_personalizacao', 'quantidade', 'previsao_faturamento', 'operador'];
         if (colunasQuery) {
-            colKeys = colunasQuery.split(',').filter(k => colunasMap[k]);
+            const filtradas = colunasQuery.split(',').filter(k => colunasMap[k]);
+            if (filtradas.length > 0) colKeys = filtradas;
         }
         sheet.columns = colKeys.map(k => colunasMap[k]);
 
         sheet.insertRow(1, []);
-        sheet.mergeCells(1, 1, 1, sheet.columns.length);
+        if (sheet.columns.length > 1) {
+            sheet.mergeCells(1, 1, 1, sheet.columns.length);
+        }
+
         const tituloCell = sheet.getCell('A1');
         tituloCell.value = `FLEXOGRÁFICA - ${dataFormatada}`;
         tituloCell.font = { bold: true, size: 14, color: { argb: 'FF0D5749' } };
@@ -706,12 +713,12 @@ router.get('/exportar/flexografica', async (req, res) => {
             valorAnterior = valorAtual;
         });
 
-        if (sheet.getColumn('previsao_faturamento')) {
+        if (colKeys.includes('previsao_faturamento')) {
             sheet.getColumn('previsao_faturamento').numFmt = 'dd/mm/yyyy';
             sheet.getColumn('previsao_faturamento').alignment = { horizontal: 'center' };
         }
-        if (sheet.getColumn('quantidade')) sheet.getColumn('quantidade').alignment = { horizontal: 'center' };
-        if (sheet.getColumn('qtd_cores')) sheet.getColumn('qtd_cores').alignment = { horizontal: 'center' };
+        if (colKeys.includes('quantidade')) sheet.getColumn('quantidade').alignment = { horizontal: 'center' };
+        if (colKeys.includes('qtd_cores')) sheet.getColumn('qtd_cores').alignment = { horizontal: 'center' };
 
         sheet.eachRow((row) => {
             row.eachCell(cell => {

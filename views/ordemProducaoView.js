@@ -124,7 +124,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(8, 192, 104, 0.3); border-radius: 10px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(8, 192, 104, 0.7); }
-    html, body, .content, .table-responsive, .modal-body, .offcanvas-body { scrollbar-width: thin; scrollbar-color: rgba(8, 192, 104, 0.3) transparent; }
+    html, body, .content, .table-responsive, .modal-body, .offcanvas-body, #sortableColunasExport { scrollbar-width: thin; scrollbar-color: rgba(8, 192, 104, 0.3) transparent; }
 
     body { display: flex; height: 100vh; margin: 0; background-color: #1f1f1f; color: #ffffff; font-family: 'Segoe UI', sans-serif; }
     .sidebar { width: 240px; background-color: #1f1f1f; border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; }
@@ -266,7 +266,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     .local-spinner-overlay {
         position: absolute;
         top: 0; left: 0; right: 0; bottom: 0;
-        background-color: #222222; /* Fundo totalmente sólido e opaco */
+        background-color: #222222;
         z-index: 50;
         display: flex;
         flex-direction: column;
@@ -325,8 +325,63 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     .hover-cell-calendar:hover { background-color: rgba(255,255,255,0.05) !important; }
     .cursor-pointer { cursor: pointer; }
     
-    .sortable-col-item { transition: background-color 0.2s; }
-    .sortable-col-item:hover { background-color: rgba(255,255,255,0.08) !important; }
+    /* LISTA SORTABLE DE COLUNAS DE EXPORTAÇÃO */
+    .sortable-col-item {
+        transition: background-color 0.2s, opacity 0.2s, border-color 0.2s;
+        user-select: none;
+        cursor: grab;
+    }
+    .sortable-col-item:active { cursor: grabbing; }
+    .sortable-col-item:hover { background-color: rgba(255,255,255,0.06) !important; border-color: rgba(255,255,255,0.16) !important; }
+    .sortable-col-item.col-desmarcada { opacity: 0.45; }
+    .sortable-col-item.col-desmarcada .col-label-text { text-decoration: line-through; color: rgba(255,255,255,0.5) !important; }
+    .sortable-ghost { opacity: 0.5; border: 1px dashed #08c068 !important; background-color: rgba(8, 192, 104, 0.08) !important; }
+
+    .col-export-check {
+        background-color: #1f1f1f;
+        border-color: rgba(255,255,255,0.25);
+        cursor: pointer;
+    }
+    .col-export-check:checked {
+        background-color: #08c068;
+        border-color: #08c068;
+    }
+    .col-export-check:focus {
+        box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.25);
+        border-color: #08c068;
+    }
+
+    /* SLOTS DE PADRÕES SALVOS */
+    .slot-preset-empty {
+        border: 1px dashed rgba(255,255,255,0.18);
+        transition: all 0.2s ease;
+    }
+    .slot-preset-empty:hover {
+        border-color: #08c068;
+        background-color: rgba(8, 192, 104, 0.06) !important;
+    }
+    .slot-preset-filled {
+        transition: all 0.2s ease;
+    }
+    .slot-preset-filled:hover {
+        border-color: rgba(8, 192, 104, 0.55) !important;
+        background-color: rgba(255,255,255,0.04) !important;
+    }
+    .slot-preset-active {
+        border-color: #08c068 !important;
+        background-color: rgba(8, 192, 104, 0.1) !important;
+    }
+    .slot-action-btn {
+        transition: color 0.15s ease, transform 0.15s ease;
+        line-height: 1;
+    }
+    .slot-action-btn:hover {
+        color: #08c068 !important;
+        transform: scale(1.12);
+    }
+    .slot-action-btn.text-danger:hover {
+        color: #ff5b69 !important;
+    }
 
     /* Custom CSS para o scroll dentro da célula do calendário caso tenha muitos nomes */
     .scroll-calendar-cell::-webkit-scrollbar { width: 3px; }
@@ -654,19 +709,42 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     </div>
   </div>
 
-  <!-- NOVO MODAL: CONFIGURAÇÃO DO EXCEL E KANBAN -->
+  <!-- MODAL: CONFIGURAÇÃO DO EXCEL -->
   <div class="modal fade" id="modalConfigExportacao" tabindex="-1" style="z-index: 2065;" data-bs-backdrop="static">
-      <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
           <form id="formExportacaoExcel" method="GET" action="" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="salvarOrdemColunas(event)">
               <div class="modal-header bg-custom-darker border-custom shadow-sm">
                   <h6 class="modal-title fw-bold text-white"><i class="ph-bold ph-file-xls text-success me-2"></i> Gerar Relatório Excel</h6>
                   <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
               </div>
               <div class="modal-body p-4 bg-custom-dark">
+
+                  <!-- SLOTS DE FILTROS SALVOS -->
+                  <div class="mb-3">
+                      <div class="d-flex justify-content-between align-items-center mb-2">
+                          <label class="form-label text-white-50 fw-bold mb-0" style="font-size: 0.75rem;">
+                              <i class="ph-bold ph-bookmarks text-accent me-1"></i> Padrões Salvos
+                          </label>
+                          <span class="text-muted" style="font-size: 0.65rem;">2 slots disponíveis</span>
+                      </div>
+                      <div class="row g-2" id="containerSlotsExport">
+                          <!-- Preenchido via JS -->
+                      </div>
+                      <div id="boxNomeSlotExport" class="mt-2 p-2 rounded bg-custom-darker border border-success border-opacity-50" style="display: none;">
+                          <label class="form-label text-white-50 fw-bold mb-1" id="labelBoxNomeSlot" style="font-size: 0.7rem;">Salvar configuração atual no Slot 1:</label>
+                          <div class="input-group input-group-sm">
+                              <input type="text" id="inputNomeSlotExport" class="form-control bg-custom-dark border-custom text-white" placeholder="Ex: Corte Diário, Resumo..." maxlength="30" onkeydown="if(event.key === 'Enter'){ event.preventDefault(); confirmarSalvarSlot(); } else if(event.key === 'Escape'){ cancelarEdicaoSlot(); }">
+                              <button type="button" class="btn btn-success text-dark fw-bold px-3" onclick="confirmarSalvarSlot()">Salvar</button>
+                              <button type="button" class="btn btn-outline-secondary border-custom text-white" onclick="cancelarEdicaoSlot()" title="Cancelar"><i class="ph-bold ph-x"></i></button>
+                          </div>
+                      </div>
+                  </div>
+
+                  <hr class="border-custom my-3">
                   
-                  <div class="mb-4">
+                  <div class="mb-3">
                       <label class="form-label text-white-50 fw-bold mb-2" style="font-size: 0.75rem;"><i class="ph-bold ph-list me-1"></i> Agrupar e Ordenar linhas por:</label>
-                      <select name="agrupamento" class="form-select form-select-sm bg-custom-darker border-custom text-white shadow-sm">
+                      <select name="agrupamento" id="selectAgrupamentoExport" class="form-select form-select-sm bg-custom-darker border-custom text-white shadow-sm" onchange="onAlterarConfigExport()">
                           <option value="cliente" selected>Cliente (Padrão)</option>
                           <option value="data">Data de Faturamento</option>
                           <option value="modelo">Modelo</option>
@@ -675,15 +753,20 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
                       <small class="text-muted mt-2 d-block" style="font-size: 0.65rem;">O sistema irá criar automaticamente uma linha em branco para separar cada grupo no Excel.</small>
                   </div>
                   
-                  <hr class="border-custom mb-3 mt-3">
+                  <hr class="border-custom my-3">
 
                   <div>
-                      <label class="form-label text-white-50 fw-bold mb-2" style="font-size: 0.75rem;"><i class="ph-bold ph-arrows-down-up me-1"></i> Ordem das Colunas na Planilha:</label>
-                      <input type="hidden" name="colunas" id="hiddenColunasExport">
-                      <div id="sortableColunasExport" class="d-flex flex-wrap gap-2">
-                          <!-- Preenchido via JS -->
+                      <div class="d-flex justify-content-between align-items-center mb-2">
+                          <label class="form-label text-white-50 fw-bold mb-0" style="font-size: 0.75rem;"><i class="ph-bold ph-arrows-down-up me-1"></i> Colunas e Ordem na Planilha:</label>
+                          <button type="button" class="btn btn-link btn-sm text-accent text-decoration-none p-0 fw-medium" style="font-size: 0.7rem;" onclick="restaurarPadraoExportacao()">
+                              <i class="ph-bold ph-arrow-counter-clockwise me-1"></i> Restaurar padrão
+                          </button>
                       </div>
-                      <small class="text-muted mt-3 d-block" style="font-size: 0.65rem;">Arraste os blocos acima para definir a ordem (da esquerda para a direita) que as colunas aparecerão na planilha.</small>
+                      <input type="hidden" name="colunas" id="hiddenColunasExport">
+                      <div id="sortableColunasExport" class="d-flex flex-column gap-2" style="max-height: 240px; overflow-y: auto; padding-right: 4px;">
+                          <!-- Preenchido via JS em formato de lista -->
+                      </div>
+                      <small class="text-muted mt-3 d-block" style="font-size: 0.65rem;">Arraste os itens para ordenar (de cima para baixo = esquerda para direita no Excel) e desmarque as colunas que não deseja incluir.</small>
                   </div>
 
               </div>
@@ -893,7 +976,6 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
 
         el.classList.add('tour-highlight');
         
-        // Se o elemento em destaque não for o próprio tour-historico, adiciona a classe visual ao pai (para elevação no Z-index)
         if(step.id !== 'tour-historico') {
             const cardParent = el.closest('.col-lg-6');
             if (cardParent) cardParent.classList.add('tour-highlight-parent');
@@ -940,7 +1022,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     };
 
     // =======================================================================
-    // CONFIGURAÇÃO DO RELATÓRIO EXCEL (SORTABLE)
+    // CONFIGURAÇÃO DO RELATÓRIO EXCEL (LISTA SORTABLE + CHECKBOX + 2 SLOTS)
     // =======================================================================
     const colunasDisponiveis = {
         rotativa: [
@@ -966,27 +1048,336 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         ]
     };
 
-    let sortableExport = null;
+    const labelsAgrupamento = {
+        cliente: 'Cliente',
+        data: 'Data',
+        modelo: 'Modelo',
+        tamanho: 'Tamanho'
+    };
 
-    window.abrirConfigExportacao = function(tipo) {
-        const form = document.getElementById('formExportacaoExcel');
-        form.action = '/exportar/' + (tipo === 'rotativa' ? 'rotativa' : 'flexografica');
-        
+    let sortableExport = null;
+    let tipoExportacaoAtual = null;
+    let slotEditandoIndex = null;
+    let slotAtivoIndex = null;
+
+    function escapeHtmlSafe(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function getStorageKeyExport(tipo) {
+        return 'ecoflow_export_config_' + tipo;
+    }
+
+    function getStorageKeySlots(tipo) {
+        return 'ecoflow_export_slots_' + tipo;
+    }
+
+    function normalizarConfigExport(tipo, configObj) {
+        const defaults = colunasDisponiveis[tipo] || [];
+        const mapDefaults = new Map(defaults.map(c => [c.key, c]));
+        const resultadoCols = [];
+        const adicionadas = new Set();
+
+        if (configObj && Array.isArray(configObj.colunas)) {
+            configObj.colunas.forEach(item => {
+                if (item && mapDefaults.has(item.key) && !adicionadas.has(item.key)) {
+                    const def = mapDefaults.get(item.key);
+                    resultadoCols.push({
+                        key: def.key,
+                        label: def.label,
+                        checked: item.checked !== false
+                    });
+                    adicionadas.add(def.key);
+                }
+            });
+        }
+
+        defaults.forEach(def => {
+            if (!adicionadas.has(def.key)) {
+                resultadoCols.push({ key: def.key, label: def.label, checked: true });
+            }
+        });
+
+        return {
+            agrupamento: (configObj && configObj.agrupamento) ? configObj.agrupamento : 'cliente',
+            colunas: resultadoCols
+        };
+    }
+
+    function carregarPreferenciasExportacao(tipo) {
+        try {
+            const raw = localStorage.getItem(getStorageKeyExport(tipo));
+            if (!raw) return normalizarConfigExport(tipo, null);
+            return normalizarConfigExport(tipo, JSON.parse(raw));
+        } catch (e) {
+            return normalizarConfigExport(tipo, null);
+        }
+    }
+
+    function carregarSlotsExport(tipo) {
+        try {
+            const raw = localStorage.getItem(getStorageKeySlots(tipo));
+            if (!raw) return [null, null];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [null, null];
+            return [parsed[0] || null, parsed[1] || null];
+        } catch (e) {
+            return [null, null];
+        }
+    }
+
+    function gravarSlotsExport(tipo, slots) {
+        try {
+            localStorage.setItem(getStorageKeySlots(tipo), JSON.stringify([slots[0] || null, slots[1] || null]));
+        } catch (e) {
+            console.warn('Não foi possível salvar os slots no localStorage:', e);
+        }
+    }
+
+    function coletarEstadoAtualExport() {
+        const items = document.querySelectorAll('#sortableColunasExport .sortable-col-item');
+        const colunasAtuais = Array.from(items).map(item => {
+            const checkbox = item.querySelector('.col-export-check');
+            return {
+                key: item.getAttribute('data-key'),
+                checked: checkbox ? checkbox.checked : true
+            };
+        });
+
+        const selectAgrupamento = document.getElementById('selectAgrupamentoExport');
+        return {
+            agrupamento: selectAgrupamento ? selectAgrupamento.value : 'cliente',
+            colunas: colunasAtuais
+        };
+    }
+
+    window.salvarPreferenciasExportacao = function() {
+        if (!tipoExportacaoAtual) return;
+        const payload = coletarEstadoAtualExport();
+        try {
+            localStorage.setItem(getStorageKeyExport(tipoExportacaoAtual), JSON.stringify(payload));
+        } catch (e) {
+            console.warn('Não foi possível salvar preferências no localStorage:', e);
+        }
+    };
+
+    window.onAlterarConfigExport = function() {
+        slotAtivoIndex = null;
+        window.salvarPreferenciasExportacao();
+        if (tipoExportacaoAtual) renderizarSlotsExport(tipoExportacaoAtual);
+    };
+
+    window.alternarEstadoColunaExport = function(checkboxEl) {
+        const item = checkboxEl.closest('.sortable-col-item');
+        if (item) {
+            item.classList.toggle('col-desmarcada', !checkboxEl.checked);
+        }
+        window.onAlterarConfigExport();
+    };
+
+    function renderizarSlotsExport(tipo) {
+        const container = document.getElementById('containerSlotsExport');
+        if (!container) return;
+
+        const slots = carregarSlotsExport(tipo);
+
+        container.innerHTML = slots.map((slot, idx) => {
+            if (!slot) {
+                return \`
+                <div class="col-6">
+                    <button type="button" class="w-100 p-2 rounded bg-custom-darker slot-preset-empty d-flex align-items-center justify-content-between text-start" onclick="abrirEditorSlot(\${idx})">
+                        <div class="overflow-hidden">
+                            <span class="d-block text-white-50 fw-bold" style="font-size: 0.72rem;">Slot \${idx + 1}</span>
+                            <span class="d-block text-muted text-truncate" style="font-size: 0.65rem;">Salvar padrão atual</span>
+                        </div>
+                        <i class="ph-bold ph-plus-circle text-accent fs-6 flex-shrink-0 ms-1"></i>
+                    </button>
+                </div>\`;
+            }
+
+            const isActive = slotAtivoIndex === idx;
+            const nomeSeguro = escapeHtmlSafe(slot.nome);
+            const qtdMarcadas = Array.isArray(slot.colunas) ? slot.colunas.filter(c => c.checked !== false).length : 0;
+            const agrupTexto = labelsAgrupamento[slot.agrupamento] || 'Cliente';
+
+            return \`
+            <div class="col-6">
+                <div class="p-2 rounded bg-custom-darker border slot-preset-filled \${isActive ? 'slot-preset-active' : 'border-custom'} d-flex align-items-center justify-content-between gap-1 cursor-pointer" onclick="aplicarSlotExport(\${idx})" title="Clique para aplicar: \${nomeSeguro}">
+                    <div class="overflow-hidden">
+                        <span class="d-block text-white fw-bold text-truncate" style="font-size: 0.74rem;">
+                            <i class="ph-fill ph-bookmark-simple \${isActive ? 'text-accent' : 'text-white-50'} me-1"></i>\${nomeSeguro}
+                        </span>
+                        <span class="d-block text-muted text-truncate" style="font-size: 0.63rem;">\${qtdMarcadas} col. • \${agrupTexto}</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0" onclick="event.stopPropagation();">
+                        <button type="button" class="btn btn-link p-0 text-white-50 slot-action-btn" onclick="abrirEditorSlot(\${idx})" title="Atualizar com filtro atual / Renomear">
+                            <i class="ph-bold ph-floppy-disk" style="font-size: 0.85rem;"></i>
+                        </button>
+                        <button type="button" class="btn btn-link p-0 text-danger slot-action-btn" onclick="excluirSlotExport(\${idx})" title="Limpar Slot \${idx + 1}">
+                            <i class="ph-bold ph-trash" style="font-size: 0.85rem;"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>\`;
+        }).join('');
+    }
+
+    window.abrirEditorSlot = function(idx) {
+        if (!tipoExportacaoAtual) return;
+        slotEditandoIndex = idx;
+
+        const slots = carregarSlotsExport(tipoExportacaoAtual);
+        const slotExistente = slots[idx];
+
+        const box = document.getElementById('boxNomeSlotExport');
+        const label = document.getElementById('labelBoxNomeSlot');
+        const input = document.getElementById('inputNomeSlotExport');
+
+        label.innerText = slotExistente
+            ? \`Atualizar Slot \${idx + 1} com a configuração atual:\`
+            : \`Salvar configuração atual no Slot \${idx + 1}:\`;
+        input.value = slotExistente ? slotExistente.nome : '';
+
+        box.style.display = 'block';
+        setTimeout(() => {
+            input.focus();
+            input.select();
+        }, 50);
+    };
+
+    window.cancelarEdicaoSlot = function() {
+        slotEditandoIndex = null;
+        const box = document.getElementById('boxNomeSlotExport');
+        const input = document.getElementById('inputNomeSlotExport');
+        if (box) box.style.display = 'none';
+        if (input) input.value = '';
+    };
+
+    window.confirmarSalvarSlot = function() {
+        if (!tipoExportacaoAtual || slotEditandoIndex === null) return;
+
+        const input = document.getElementById('inputNomeSlotExport');
+        const nome = input.value.trim();
+
+        if (!nome) {
+            mostrarToast('erro', 'Nome Obrigatório', 'Informe um nome para identificar este padrão.');
+            input.focus();
+            return;
+        }
+
+        const estadoAtual = coletarEstadoAtualExport();
+        const temColunaMarcada = estadoAtual.colunas.some(c => c.checked);
+        if (!temColunaMarcada) {
+            mostrarToast('erro', 'Atenção', 'Marque pelo menos uma coluna antes de salvar o padrão.');
+            return;
+        }
+
+        const slots = carregarSlotsExport(tipoExportacaoAtual);
+        slots[slotEditandoIndex] = {
+            nome: nome,
+            agrupamento: estadoAtual.agrupamento,
+            colunas: estadoAtual.colunas
+        };
+
+        gravarSlotsExport(tipoExportacaoAtual, slots);
+        slotAtivoIndex = slotEditandoIndex;
+        const numSlot = slotEditandoIndex + 1;
+
+        window.cancelarEdicaoSlot();
+        renderizarSlotsExport(tipoExportacaoAtual);
+        mostrarToast('sucesso', 'Padrão Salvo', \`"\${nome}" foi salvo no Slot \${numSlot}.\`);
+    };
+
+    window.aplicarSlotExport = function(idx) {
+        if (!tipoExportacaoAtual) return;
+        const slots = carregarSlotsExport(tipoExportacaoAtual);
+        const slot = slots[idx];
+        if (!slot) return;
+
+        const configNormalizada = normalizarConfigExport(tipoExportacaoAtual, slot);
+        slotAtivoIndex = idx;
+
+        window.cancelarEdicaoSlot();
+        renderizarListaColunasExport(tipoExportacaoAtual, configNormalizada);
+        window.salvarPreferenciasExportacao();
+        renderizarSlotsExport(tipoExportacaoAtual);
+
+        mostrarToast('sucesso', 'Padrão Aplicado', \`Configuração "\${slot.nome}" carregada.\`);
+    };
+
+    window.excluirSlotExport = function(idx) {
+        if (!tipoExportacaoAtual) return;
+        const slots = carregarSlotsExport(tipoExportacaoAtual);
+        const nomeAntigo = slots[idx] ? slots[idx].nome : \`Slot \${idx + 1}\`;
+        slots[idx] = null;
+
+        gravarSlotsExport(tipoExportacaoAtual, slots);
+        if (slotAtivoIndex === idx) slotAtivoIndex = null;
+        if (slotEditandoIndex === idx) window.cancelarEdicaoSlot();
+
+        renderizarSlotsExport(tipoExportacaoAtual);
+        mostrarToast('sucesso', 'Slot Limpo', \`O padrão "\${nomeAntigo}" foi removido.\`);
+    };
+
+    function renderizarListaColunasExport(tipo, configCustom = null) {
+        const prefs = configCustom || carregarPreferenciasExportacao(tipo);
+        const selectAgrupamento = document.getElementById('selectAgrupamentoExport');
+        if (selectAgrupamento) {
+            selectAgrupamento.value = prefs.agrupamento;
+        }
+
         const container = document.getElementById('sortableColunasExport');
-        const cols = colunasDisponiveis[tipo];
-        
-        container.innerHTML = cols.map(c => \`
-            <div class="p-1 px-2 bg-custom-darker border border-custom rounded shadow-sm d-flex align-items-center cursor-pointer sortable-col-item" data-key="\${c.key}" style="width: calc(50% - 0.5rem);">
-                <i class="ph-bold ph-dots-six-vertical text-muted me-2"></i>
-                <span class="text-white fw-medium text-truncate" style="font-size: 0.75rem;" title="\${c.label}">\${c.label}</span>
+        container.innerHTML = prefs.colunas.map((c, idx) => \`
+            <div class="px-3 py-2 bg-custom-darker border border-custom rounded shadow-sm d-flex align-items-center justify-content-between sortable-col-item \${c.checked ? '' : 'col-desmarcada'}" data-key="\${c.key}">
+                <div class="d-flex align-items-center gap-2 overflow-hidden">
+                    <i class="ph-bold ph-dots-six-vertical text-muted flex-shrink-0"></i>
+                    <span class="text-white fw-medium text-truncate col-label-text" style="font-size: 0.78rem;" title="\${c.label}">\${c.label}</span>
+                </div>
+                <div class="form-check form-switch m-0 ms-2 flex-shrink-0">
+                    <input class="form-check-input col-export-check m-0" type="checkbox" id="chkCol_\${tipo}_\${idx}" \${c.checked ? 'checked' : ''} onchange="alternarEstadoColunaExport(this)" title="Incluir ou ocultar coluna no relatório">
+                </div>
             </div>
         \`).join('');
 
-        if(sortableExport) sortableExport.destroy();
+        if (sortableExport) sortableExport.destroy();
         sortableExport = new Sortable(container, {
             animation: 150,
-            ghostClass: 'sortable-ghost'
+            ghostClass: 'sortable-ghost',
+            filter: 'input, .form-check, .form-check-input',
+            preventOnFilter: false,
+            onEnd: function() {
+                window.onAlterarConfigExport();
+            }
         });
+    }
+
+    window.restaurarPadraoExportacao = function() {
+        if (!tipoExportacaoAtual) return;
+        try {
+            localStorage.removeItem(getStorageKeyExport(tipoExportacaoAtual));
+        } catch (e) {}
+        slotAtivoIndex = null;
+        window.cancelarEdicaoSlot();
+        renderizarListaColunasExport(tipoExportacaoAtual);
+        renderizarSlotsExport(tipoExportacaoAtual);
+        mostrarToast('sucesso', 'Padrão Restaurado', 'A ordem e seleção de colunas foram redefinidas.');
+    };
+
+    window.abrirConfigExportacao = function(tipo) {
+        tipoExportacaoAtual = tipo;
+        slotAtivoIndex = null;
+        window.cancelarEdicaoSlot();
+
+        const form = document.getElementById('formExportacaoExcel');
+        form.action = '/exportar/' + (tipo === 'rotativa' ? 'rotativa' : 'flexografica');
+        
+        renderizarSlotsExport(tipo);
+        renderizarListaColunasExport(tipo);
 
         const modalSugestao = bootstrap.Modal.getInstance(document.getElementById('modalSugestaoDownload'));
         if(modalSugestao) modalSugestao.hide();
@@ -997,7 +1388,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         const modalFlex = bootstrap.Modal.getInstance(document.getElementById('modalFlexo'));
         if(modalFlex) modalFlex.hide();
 
-        const modal = new bootstrap.Modal(document.getElementById('modalConfigExportacao'));
+        const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalConfigExportacao'));
         modal.show();
     };
 
@@ -1005,9 +1396,21 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         e.preventDefault(); 
         
         const form = e.target;
-        const items = document.querySelectorAll('.sortable-col-item');
-        const keys = Array.from(items).map(item => item.getAttribute('data-key'));
-        document.getElementById('hiddenColunasExport').value = keys.join(',');
+        const items = document.querySelectorAll('#sortableColunasExport .sortable-col-item');
+        const keysMarcadas = Array.from(items)
+            .filter(item => {
+                const chk = item.querySelector('.col-export-check');
+                return chk && chk.checked;
+            })
+            .map(item => item.getAttribute('data-key'));
+
+        if (keysMarcadas.length === 0) {
+            mostrarToast('erro', 'Atenção', 'Selecione pelo menos uma coluna para gerar o relatório.');
+            return;
+        }
+
+        window.salvarPreferenciasExportacao();
+        document.getElementById('hiddenColunasExport').value = keysMarcadas.join(',');
         
         const formData = new FormData(form);
         const queryString = new URLSearchParams(formData).toString();

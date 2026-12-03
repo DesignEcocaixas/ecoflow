@@ -2,7 +2,7 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
-module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], query = {}, rotativaNovas = 0, flexoNovas = 0, historico = [], paginacao = {}) {
+module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], query = {}, rotativaNovas = 0, flexoNovas = 0, historico = [], paginacao = {}, exportPreferencias = {}) {
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
   const menuHTML = menuLateral(user, "/producao");
   const termosHTML = termosComponent(usuario);
@@ -104,6 +104,18 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
   flexo.forEach(o => processarParaCalendario(o, 'flexo'));
 
   const jsonCalendario = JSON.stringify(ordensCalendario).replace(/</g, '\\u003c');
+
+  const prefsIniciais = {
+      rotativa: {
+          config_atual: exportPreferencias?.rotativa?.config_atual || null,
+          slots: Array.isArray(exportPreferencias?.rotativa?.slots) ? [exportPreferencias.rotativa.slots[0] || null, exportPreferencias.rotativa.slots[1] || null] : [null, null]
+      },
+      flexo: {
+          config_atual: exportPreferencias?.flexo?.config_atual || null,
+          slots: Array.isArray(exportPreferencias?.flexo?.slots) ? [exportPreferencias.flexo.slots[0] || null, exportPreferencias.flexo.slots[1] || null] : [null, null]
+      }
+  };
+  const jsonExportPreferencias = JSON.stringify(prefsIniciais).replace(/</g, '\\u003c');
 
   return `
 <!DOCTYPE html>
@@ -718,11 +730,11 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
               </div>
               <div class="modal-body p-4 bg-custom-dark">
 
-                  <!-- SLOTS DE FILTROS SALVOS -->
+                  <!-- SLOTS DE FILTROS SALVOS NA CONTA -->
                   <div class="mb-3">
                       <div class="d-flex justify-content-between align-items-center mb-2">
                           <label class="form-label text-white-50 fw-bold mb-0" style="font-size: 0.75rem;">
-                              <i class="ph-bold ph-bookmarks text-accent me-1"></i> Padrões Salvos
+                              <i class="ph-bold ph-bookmarks text-accent me-1"></i> Padrões Salvos na Conta
                           </label>
                           <span class="text-muted" style="font-size: 0.65rem;">2 slots disponíveis</span>
                       </div>
@@ -733,7 +745,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
                           <label class="form-label text-white-50 fw-bold mb-1" id="labelBoxNomeSlot" style="font-size: 0.7rem;">Salvar configuração atual no Slot 1:</label>
                           <div class="input-group input-group-sm">
                               <input type="text" id="inputNomeSlotExport" class="form-control bg-custom-dark border-custom text-white" placeholder="Ex: Corte Diário, Resumo..." maxlength="30" onkeydown="if(event.key === 'Enter'){ event.preventDefault(); confirmarSalvarSlot(); } else if(event.key === 'Escape'){ cancelarEdicaoSlot(); }">
-                              <button type="button" class="btn btn-success text-dark fw-bold px-3" onclick="confirmarSalvarSlot()">Salvar</button>
+                              <button type="button" id="btnConfirmarSalvarSlot" class="btn btn-success text-dark fw-bold px-3" onclick="confirmarSalvarSlot()">Salvar</button>
                               <button type="button" class="btn btn-outline-secondary border-custom text-white" onclick="cancelarEdicaoSlot()" title="Cancelar"><i class="ph-bold ph-x"></i></button>
                           </div>
                       </div>
@@ -772,7 +784,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
                       <div id="sortableColunasExport" class="d-flex flex-column gap-2" style="max-height: 220px; overflow-y: auto; padding-right: 4px;">
                           <!-- Preenchido via JS em formato de lista -->
                       </div>
-                      <small class="text-muted mt-3 d-block" style="font-size: 0.65rem;">Arraste os itens para ordenar (de cima para baixo = esquerda para direita no Excel) e desmarque as colunas que não deseja incluir.</small>
+                      <small class="text-muted mt-3 d-block" style="font-size: 0.65rem;">Arraste os itens para ordenar (de cima para baixo = esquerda para direita no Excel) e desmarque as colunas que não deseja incluir. As preferências ficam salvas na sua conta.</small>
                   </div>
 
               </div>
@@ -1028,9 +1040,11 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     };
 
     // =======================================================================
-    // CONFIGURAÇÃO DO RELATÓRIO EXCEL (ATÉ 3 FILTROS + LISTA SORTABLE + 2 SLOTS)
+    // CONFIGURAÇÃO DO RELATÓRIO EXCEL (SALVO NO DB POR USUÁRIO)
     // =======================================================================
     const MAX_FILTROS_EXPORT = 3;
+    const preferenciasExportDB = ${jsonExportPreferencias};
+    let debounceSalvarPrefsTimer = null;
 
     const colunasDisponiveis = {
         rotativa: [
@@ -1090,12 +1104,14 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
             .replace(/'/g, '&#39;');
     }
 
-    function getStorageKeyExport(tipo) {
-        return 'ecoflow_export_config_' + tipo;
-    }
-
-    function getStorageKeySlots(tipo) {
-        return 'ecoflow_export_slots_' + tipo;
+    function garantirEstruturaPrefsTipo(tipo) {
+        if (!preferenciasExportDB[tipo]) {
+            preferenciasExportDB[tipo] = { config_atual: null, slots: [null, null] };
+        }
+        if (!Array.isArray(preferenciasExportDB[tipo].slots)) {
+            preferenciasExportDB[tipo].slots = [null, null];
+        }
+        return preferenciasExportDB[tipo];
     }
 
     function normalizarAgrupamentos(tipo, configObj) {
@@ -1147,33 +1163,40 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
     }
 
     function carregarPreferenciasExportacao(tipo) {
-        try {
-            const raw = localStorage.getItem(getStorageKeyExport(tipo));
-            if (!raw) return normalizarConfigExport(tipo, null);
-            return normalizarConfigExport(tipo, JSON.parse(raw));
-        } catch (e) {
-            return normalizarConfigExport(tipo, null);
-        }
+        const prefsTipo = garantirEstruturaPrefsTipo(tipo);
+        return normalizarConfigExport(tipo, prefsTipo.config_atual);
     }
 
     function carregarSlotsExport(tipo) {
-        try {
-            const raw = localStorage.getItem(getStorageKeySlots(tipo));
-            if (!raw) return [null, null];
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return [null, null];
-            return [parsed[0] || null, parsed[1] || null];
-        } catch (e) {
-            return [null, null];
-        }
+        const prefsTipo = garantirEstruturaPrefsTipo(tipo);
+        return [prefsTipo.slots[0] || null, prefsTipo.slots[1] || null];
     }
 
-    function gravarSlotsExport(tipo, slots) {
-        try {
-            localStorage.setItem(getStorageKeySlots(tipo), JSON.stringify([slots[0] || null, slots[1] || null]));
-        } catch (e) {
-            console.warn('Não foi possível salvar os slots no localStorage:', e);
+    async function enviarPreferenciasParaDB(tipo) {
+        const prefsTipo = garantirEstruturaPrefsTipo(tipo);
+        const response = await fetch('/producao/export-preferencias', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                tipo: tipo,
+                config_atual: prefsTipo.config_atual,
+                slots: [prefsTipo.slots[0] || null, prefsTipo.slots[1] || null]
+            })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Falha ao salvar no banco de dados.');
         }
+        return data;
+    }
+
+    function agendarSalvarPreferenciasDB(tipo) {
+        clearTimeout(debounceSalvarPrefsTimer);
+        debounceSalvarPrefsTimer = setTimeout(() => {
+            enviarPreferenciasParaDB(tipo).catch(err => {
+                console.error('Erro ao sincronizar preferências:', err);
+            });
+        }, 300);
     }
 
     function coletarEstadoAtualExport() {
@@ -1194,19 +1217,21 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         };
     }
 
-    window.salvarPreferenciasExportacao = function() {
+    window.salvarPreferenciasExportacao = function(imediato = false) {
         if (!tipoExportacaoAtual) return;
-        const payload = coletarEstadoAtualExport();
-        try {
-            localStorage.setItem(getStorageKeyExport(tipoExportacaoAtual), JSON.stringify(payload));
-        } catch (e) {
-            console.warn('Não foi possível salvar preferências no localStorage:', e);
+        const prefsTipo = garantirEstruturaPrefsTipo(tipoExportacaoAtual);
+        prefsTipo.config_atual = coletarEstadoAtualExport();
+
+        if (imediato) {
+            clearTimeout(debounceSalvarPrefsTimer);
+            return enviarPreferenciasParaDB(tipoExportacaoAtual);
         }
+        agendarSalvarPreferenciasDB(tipoExportacaoAtual);
     };
 
     window.onAlterarConfigExport = function() {
         slotAtivoIndex = null;
-        window.salvarPreferenciasExportacao();
+        window.salvarPreferenciasExportacao(false);
         if (tipoExportacaoAtual) renderizarSlotsExport(tipoExportacaoAtual);
     };
 
@@ -1370,10 +1395,11 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         if (input) input.value = '';
     };
 
-    window.confirmarSalvarSlot = function() {
+    window.confirmarSalvarSlot = async function() {
         if (!tipoExportacaoAtual || slotEditandoIndex === null) return;
 
         const input = document.getElementById('inputNomeSlotExport');
+        const btnSalvar = document.getElementById('btnConfirmarSalvarSlot');
         const nome = input.value.trim();
 
         if (!nome) {
@@ -1389,21 +1415,35 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
             return;
         }
 
-        const slots = carregarSlotsExport(tipoExportacaoAtual);
-        slots[slotEditandoIndex] = {
+        const prefsTipo = garantirEstruturaPrefsTipo(tipoExportacaoAtual);
+        const backupSlot = prefsTipo.slots[slotEditandoIndex];
+        const backupConfig = prefsTipo.config_atual;
+        const numSlot = slotEditandoIndex + 1;
+
+        prefsTipo.slots[slotEditandoIndex] = {
             nome: nome,
             agrupamentos: estadoAtual.agrupamentos,
             agrupamento: estadoAtual.agrupamento,
             colunas: estadoAtual.colunas
         };
+        prefsTipo.config_atual = estadoAtual;
 
-        gravarSlotsExport(tipoExportacaoAtual, slots);
-        slotAtivoIndex = slotEditandoIndex;
-        const numSlot = slotEditandoIndex + 1;
+        if (btnSalvar) btnSalvar.disabled = true;
+        clearTimeout(debounceSalvarPrefsTimer);
 
-        window.cancelarEdicaoSlot();
-        renderizarSlotsExport(tipoExportacaoAtual);
-        mostrarToast('sucesso', 'Padrão Salvo', \`"\${nome}" foi salvo no Slot \${numSlot}.\`);
+        try {
+            await enviarPreferenciasParaDB(tipoExportacaoAtual);
+            slotAtivoIndex = slotEditandoIndex;
+            window.cancelarEdicaoSlot();
+            renderizarSlotsExport(tipoExportacaoAtual);
+            mostrarToast('sucesso', 'Padrão Salvo na Conta', \`"\${nome}" foi salvo no Slot \${numSlot}.\`);
+        } catch (err) {
+            prefsTipo.slots[slotEditandoIndex] = backupSlot;
+            prefsTipo.config_atual = backupConfig;
+            mostrarToast('erro', 'Erro ao Salvar', err.message || 'Não foi possível salvar no servidor.');
+        } finally {
+            if (btnSalvar) btnSalvar.disabled = false;
+        }
     };
 
     window.aplicarSlotExport = function(idx) {
@@ -1417,26 +1457,33 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         slotAtivoIndex = idx;
 
         window.cancelarEdicaoSlot();
-        renderizarFiltrosExport(tipoExportacaoAtual);
         renderizarListaColunasExport(tipoExportacaoAtual, configNormalizada);
-        window.salvarPreferenciasExportacao();
+        window.salvarPreferenciasExportacao(true).catch(err => console.error(err));
         renderizarSlotsExport(tipoExportacaoAtual);
 
         mostrarToast('sucesso', 'Padrão Aplicado', \`Configuração "\${slot.nome}" carregada.\`);
     };
 
-    window.excluirSlotExport = function(idx) {
+    window.excluirSlotExport = async function(idx) {
         if (!tipoExportacaoAtual) return;
-        const slots = carregarSlotsExport(tipoExportacaoAtual);
-        const nomeAntigo = slots[idx] ? slots[idx].nome : \`Slot \${idx + 1}\`;
-        slots[idx] = null;
+        const prefsTipo = garantirEstruturaPrefsTipo(tipoExportacaoAtual);
+        const backupSlot = prefsTipo.slots[idx];
+        const nomeAntigo = backupSlot ? backupSlot.nome : \`Slot \${idx + 1}\`;
 
-        gravarSlotsExport(tipoExportacaoAtual, slots);
-        if (slotAtivoIndex === idx) slotAtivoIndex = null;
-        if (slotEditandoIndex === idx) window.cancelarEdicaoSlot();
+        prefsTipo.slots[idx] = null;
+        clearTimeout(debounceSalvarPrefsTimer);
 
-        renderizarSlotsExport(tipoExportacaoAtual);
-        mostrarToast('sucesso', 'Slot Limpo', \`O padrão "\${nomeAntigo}" foi removido.\`);
+        try {
+            await enviarPreferenciasParaDB(tipoExportacaoAtual);
+            if (slotAtivoIndex === idx) slotAtivoIndex = null;
+            if (slotEditandoIndex === idx) window.cancelarEdicaoSlot();
+
+            renderizarSlotsExport(tipoExportacaoAtual);
+            mostrarToast('sucesso', 'Slot Limpo', \`O padrão "\${nomeAntigo}" foi removido da sua conta.\`);
+        } catch (err) {
+            prefsTipo.slots[idx] = backupSlot;
+            mostrarToast('erro', 'Erro', 'Não foi possível remover o slot no servidor.');
+        }
     };
 
     function renderizarListaColunasExport(tipo, configCustom = null) {
@@ -1469,16 +1516,25 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
         });
     }
 
-    window.restaurarPadraoExportacao = function() {
+    window.restaurarPadraoExportacao = async function() {
         if (!tipoExportacaoAtual) return;
-        try {
-            localStorage.removeItem(getStorageKeyExport(tipoExportacaoAtual));
-        } catch (e) {}
+        const prefsTipo = garantirEstruturaPrefsTipo(tipoExportacaoAtual);
+        const backupConfig = prefsTipo.config_atual;
+
+        prefsTipo.config_atual = null;
         slotAtivoIndex = null;
         window.cancelarEdicaoSlot();
-        renderizarListaColunasExport(tipoExportacaoAtual);
-        renderizarSlotsExport(tipoExportacaoAtual);
-        mostrarToast('sucesso', 'Padrão Restaurado', 'Os filtros, a ordem e a seleção de colunas foram redefinidos.');
+        clearTimeout(debounceSalvarPrefsTimer);
+
+        try {
+            await enviarPreferenciasParaDB(tipoExportacaoAtual);
+            renderizarListaColunasExport(tipoExportacaoAtual);
+            renderizarSlotsExport(tipoExportacaoAtual);
+            mostrarToast('sucesso', 'Padrão Restaurado', 'Os filtros, a ordem e a seleção de colunas foram redefinidos.');
+        } catch (err) {
+            prefsTipo.config_atual = backupConfig;
+            mostrarToast('erro', 'Erro', 'Não foi possível restaurar as configurações no servidor.');
+        }
     };
 
     window.abrirConfigExportacao = function(tipo) {
@@ -1522,7 +1578,7 @@ module.exports = function ordemProducaoView(usuario, rotativa = [], flexo = [], 
             return;
         }
 
-        window.salvarPreferenciasExportacao();
+        window.salvarPreferenciasExportacao(true).catch(err => console.error(err));
         document.getElementById('hiddenAgrupamentoExport').value = filtrosExportAtuais.join(',');
         document.getElementById('hiddenColunasExport').value = keysMarcadas.join(',');
         

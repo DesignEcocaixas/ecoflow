@@ -7,6 +7,45 @@ const { exec } = require('child_process'); // Necessário para rodar o script Py
 const { uploadProducao } = require("../config/uploadConfig");
 const { isLogged } = require("../middlewares/authMiddleware");
 
+// ==============================================================================
+// HELPERS: PREFERÊNCIAS DE EXPORTAÇÃO POR USUÁRIO NO BANCO DE DADOS
+// ==============================================================================
+let tabelaExportPrefsCriada = false;
+
+async function garantirTabelaExportPreferencias() {
+    if (tabelaExportPrefsCriada) return;
+    await db.promise().query(`
+        CREATE TABLE IF NOT EXISTS producao_export_preferencias (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            usuario_id INT NOT NULL,
+            tipo VARCHAR(20) NOT NULL,
+            config_atual LONGTEXT NULL,
+            slots LONGTEXT NULL,
+            atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uk_usuario_tipo (usuario_id, tipo)
+        )
+    `);
+    tabelaExportPrefsCriada = true;
+}
+
+async function resolverUsuarioId(req) {
+    if (req.session?.user?.id) return req.session.user.id;
+    if (req.session?.user?.nome) {
+        const [[u]] = await db.promise().query("SELECT id FROM usuarios WHERE nome = ? LIMIT 1", [req.session.user.nome]);
+        if (u) return u.id;
+    }
+    return null;
+}
+
+function parseJsonSeguro(raw, fallback) {
+    if (!raw) return fallback;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return fallback;
+    }
+}
+
 //------------------------------------------------------------------------------ROTAS PARA ORDEM DE PRODUÇÃO------------------------------------------------------------------------------
 //LISTAR ORDENS DE PRODUÇÃO
 router.get('/producao', async (req, res) => {
@@ -14,6 +53,8 @@ router.get('/producao', async (req, res) => {
     if (req.session.user.tipo_usuario === "motorista") return res.status(403).send("Acesso negado.");
 
     try {
+        await garantirTabelaExportPreferencias();
+
         // Busca apenas o que está ATIVO (ativo = 1) para os modais de produção
         const [rotativa] = await db.promise().query('SELECT * FROM pedidos_rotativa WHERE ativo = 1 ORDER BY status_producao ASC, created_at DESC');
         const [flexo] = await db.promise().query('SELECT * FROM pedidos_flexografica WHERE ativo = 1 ORDER BY status_producao ASC, created_at DESC');
@@ -56,6 +97,29 @@ router.get('/producao', async (req, res) => {
 
         const [historico] = await db.promise().query(queryHistoricoList, [limit, currentOffset]);
 
+        // Carrega preferências e slots salvos no banco para o usuário logado
+        const exportPreferencias = {
+            rotativa: { config_atual: null, slots: [null, null] },
+            flexo: { config_atual: null, slots: [null, null] }
+        };
+
+        const usuarioId = await resolverUsuarioId(req);
+        if (usuarioId) {
+            const [prefsRows] = await db.promise().query(
+                "SELECT tipo, config_atual, slots FROM producao_export_preferencias WHERE usuario_id = ?",
+                [usuarioId]
+            );
+            prefsRows.forEach(row => {
+                if (row.tipo === 'rotativa' || row.tipo === 'flexo') {
+                    const parsedSlots = parseJsonSeguro(row.slots, [null, null]);
+                    exportPreferencias[row.tipo] = {
+                        config_atual: parseJsonSeguro(row.config_atual, null),
+                        slots: Array.isArray(parsedSlots) ? [parsedSlots[0] || null, parsedSlots[1] || null] : [null, null]
+                    };
+                }
+            });
+        }
+
         res.send(require('../views/ordemProducaoView')(
             req.session.user,
             rotativa,
@@ -64,11 +128,50 @@ router.get('/producao', async (req, res) => {
             rotativaNovas.total,
             flexoNovas.total,
             historico,
-            { page: currentPage, totalPages }
+            { page: currentPage, totalPages },
+            exportPreferencias
         ));
     } catch (err) {
         console.error(err);
         res.status(500).send('Erro ao carregar produção');
+    }
+});
+
+// ROTA POST: SALVAR PREFERÊNCIAS E SLOTS DE EXPORTAÇÃO POR USUÁRIO
+router.post('/producao/export-preferencias', async (req, res) => {
+    if (!req.session.user) return res.status(401).json({ success: false, message: "Não autorizado." });
+    if (req.session.user.tipo_usuario === "motorista") return res.status(403).json({ success: false, message: "Acesso negado." });
+
+    const { tipo, config_atual, slots } = req.body || {};
+
+    if (!['rotativa', 'flexo'].includes(tipo)) {
+        return res.status(400).json({ success: false, message: "Setor inválido." });
+    }
+
+    try {
+        await garantirTabelaExportPreferencias();
+        const usuarioId = await resolverUsuarioId(req);
+        if (!usuarioId) {
+            return res.status(400).json({ success: false, message: "Usuário não identificado." });
+        }
+
+        const configJson = config_atual ? JSON.stringify(config_atual) : null;
+        const slotsNormalizados = Array.isArray(slots) ? [slots[0] || null, slots[1] || null] : [null, null];
+        const slotsJson = JSON.stringify(slotsNormalizados);
+
+        await db.promise().query(
+            `INSERT INTO producao_export_preferencias (usuario_id, tipo, config_atual, slots)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               config_atual = VALUES(config_atual),
+               slots = VALUES(slots)`,
+            [usuarioId, tipo, configJson, slotsJson]
+        );
+
+        res.json({ success: true });
+    } catch (err) {
+        console.error('[ERRO SALVAR PREFERÊNCIAS EXPORT]', err);
+        res.status(500).json({ success: false, message: "Erro ao salvar preferências no banco de dados." });
     }
 });
 

@@ -393,9 +393,9 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                             [cardAlvo.id]
                         );
 
-                        let msgHistorico = `Pedido atualizado via Omie (coluna mantida: ${cardCompleto.coluna_nome || cardCompleto.coluna_id})`;
-                        if (mudouPrazo && !mudouDescricao) msgHistorico = `Prazo atualizado via Omie (coluna mantida: ${cardCompleto.coluna_nome || cardCompleto.coluna_id})`;
-                        else if (mudouDescricao && !mudouPrazo) msgHistorico = `Itens/Observações atualizados via Omie (coluna mantida: ${cardCompleto.coluna_nome || cardCompleto.coluna_id})`;
+                        let msgHistorico = `Pedido atualizado via Omie`;
+                        if (mudouPrazo && !mudouDescricao) msgHistorico = `Prazo atualizado via Omie`;
+                        else if (mudouDescricao && !mudouPrazo) msgHistorico = `Itens/Observações atualizados via Omie`;
 
                         await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, 'Omie')", [cardAlvo.id, msgHistorico]);
 

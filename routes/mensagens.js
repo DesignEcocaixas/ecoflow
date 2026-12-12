@@ -247,11 +247,23 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
     const ETAPA_GATILHO = "20"; 
 
     try {
+        console.log(`[RASTREIO OMIE] Webhook recebido | Tópico: ${payload.topic} | Empresa: ${empresaConfig.nome} | Pedido: #${event.numeroPedido || 'N/A'} | Etapa: ${event.etapa || 'N/A'}`);
+
         // AÇÃO 1: ETAPA ALTERADA -> CRIAR NOVO CARD
         if (payload.topic === "VendaProduto.EtapaAlterada" && event.etapa === ETAPA_GATILHO) {
 
-            const [jaExiste] = await dbPromise.query("SELECT id FROM kanban_cards WHERE titulo LIKE ?", [`%${event.numeroPedido} - %`]);
-            if (jaExiste.length > 0) return res.status(200).send("OK");
+            const [jaExiste] = await dbPromise.query(
+                `SELECT kc.id, kc.titulo, kc.coluna_id, kcol.titulo AS coluna_nome
+                 FROM kanban_cards kc
+                 LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                 WHERE kc.titulo LIKE ?`,
+                [`${event.numeroPedido} - %`]
+            );
+            const existenteEmpresa = jaExiste.find(c => (c.titulo || '').includes(empresaConfig.nome)) || jaExiste[0];
+            if (existenteEmpresa) {
+                console.log(`[RASTREIO OMIE] Pedido #${event.numeroPedido} já existe -> Card #${existenteEmpresa.id} na coluna "${existenteEmpresa.coluna_nome}" (ID: ${existenteEmpresa.coluna_id}). Criação ignorada.`);
+                return res.status(200).send("OK");
+            }
 
             const dados = await buscarDetalhesOmie(appKey, empresaConfig.secret, event.idPedido, event.idCliente);
             if (!dados || !dados.pedido) return res.status(200).send("OK");
@@ -311,23 +323,31 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
             }
         }
 
-        // AÇÃO 2: PEDIDO ALTERADO -> ATUALIZAR PRAZO E DESCRIÇÃO NO KANBAN
+       // AÇÃO 2: PEDIDO ALTERADO -> ATUALIZAR PRAZO E DESCRIÇÃO NO KANBAN
         if (payload.topic === "VendaProduto.Alterada") {
             const idPedido = event.idPedido;
             const numeroPedido = event.numeroPedido;
 
-            // 1. Verifica se já existe um card no Kanban para este pedido
-            const [cardsExistentes] = await dbPromise.query("SELECT * FROM kanban_cards WHERE titulo LIKE ?", [`%${numeroPedido} - %`]);
+            // 1. Busca o card junto com o nome da coluna atual (evitando colisão com % no início)
+            const [cardsExistentes] = await dbPromise.query(
+                `SELECT kc.*, kcol.titulo AS coluna_nome
+                 FROM kanban_cards kc
+                 LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                 WHERE kc.titulo LIKE ?`,
+                [`${numeroPedido} - %`]
+            );
 
-            if (cardsExistentes.length > 0) {
-                const cardAlvo = cardsExistentes[0];
-                console.log(`[Omie] Pedido #${numeroPedido} alterado no Omie. Verificando novos dados...`);
+            const cardAlvo = cardsExistentes.find(c => (c.titulo || '').includes(empresaConfig.nome)) || cardsExistentes[0];
+
+            if (!cardAlvo) {
+                console.log(`[RASTREIO OMIE] VendaProduto.Alterada para pedido #${numeroPedido} (${empresaConfig.nome}), mas nenhum card correspondente foi encontrado.`);
+            } else {
+                console.log(`[RASTREIO OMIE] Pedido #${numeroPedido} encontrado -> Card #${cardAlvo.id} | Coluna atual no DB: "${cardAlvo.coluna_nome}" (ID: ${cardAlvo.coluna_id})`);
 
                 // 2. Busca os dados atualizados na API do Omie
                 const dadosCompletos = await buscarDetalhesOmie(appKey, empresaConfig.secret, idPedido, event.idCliente);
 
                 if (dadosCompletos && dadosCompletos.pedido) {
-                    // --- ATUALIZAÇÃO DO PRAZO ---
                     const dataPrevisao = dadosCompletos.pedido.cabecalho.data_previsao;
                     let prazoFormatado = null;
                     if (dataPrevisao) {
@@ -335,7 +355,6 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                         if (partes.length === 3) prazoFormatado = `${partes[2]}-${partes[1]}-${partes[0]}`;
                     }
 
-                    // --- ATUALIZAÇÃO DA DESCRIÇÃO (ITENS E OBSERVAÇÕES) ---
                     const itens = dadosCompletos.pedido.det || [];
                     const obsGeral = dadosCompletos.pedido.observacoes && dadosCompletos.pedido.observacoes.obs_venda
                         ? dadosCompletos.pedido.observacoes.obs_venda
@@ -354,39 +373,42 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                         novaDescricao += `<div style="margin-bottom: 6px;"><input type="checkbox" disabled> ${item.produto.descricao} <b>x ${item.produto.quantidade}</b>${obsItem}</div>`;
                     });
 
-                    // --- COMPARAÇÃO PARA EVITAR UPDATES DESNECESSÁRIOS ---
                     const prazoBancoStr = cardAlvo.prazo ? new Date(cardAlvo.prazo).toISOString().split('T')[0] : null;
-                    
                     const dbDesc = cardAlvo.descricao || "";
                     const mudouPrazo = prazoFormatado !== prazoBancoStr;
                     const mudouDescricao = novaDescricao !== dbDesc;
 
                     if (mudouPrazo || mudouDescricao) {
-                        // Atualiza no banco de dados
                         await dbPromise.query(
-                            "UPDATE kanban_cards SET prazo = ?, descricao = ? WHERE id = ?", 
+                            "UPDATE kanban_cards SET prazo = ?, descricao = ? WHERE id = ?",
                             [prazoFormatado, novaDescricao, cardAlvo.id]
                         );
 
-                        let msgHistorico = 'Pedido atualizado via Omie';
-                        if (mudouPrazo && !mudouDescricao) msgHistorico = 'Prazo atualizado via Omie';
-                        else if (mudouDescricao && !mudouPrazo) msgHistorico = 'Itens/Observações atualizados via Omie';
+                        // Reconfirma o registro no banco após o UPDATE para rastreio
+                        const [[cardCompleto]] = await dbPromise.query(
+                            `SELECT kc.*, kcol.titulo AS coluna_nome
+                             FROM kanban_cards kc
+                             LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                             WHERE kc.id = ?`,
+                            [cardAlvo.id]
+                        );
+
+                        let msgHistorico = `Pedido atualizado via Omie (coluna mantida: ${cardCompleto.coluna_nome || cardCompleto.coluna_id})`;
+                        if (mudouPrazo && !mudouDescricao) msgHistorico = `Prazo atualizado via Omie (coluna mantida: ${cardCompleto.coluna_nome || cardCompleto.coluna_id})`;
+                        else if (mudouDescricao && !mudouPrazo) msgHistorico = `Itens/Observações atualizados via Omie (coluna mantida: ${cardCompleto.coluna_nome || cardCompleto.coluna_id})`;
 
                         await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, 'Omie')", [cardAlvo.id, msgHistorico]);
 
-                        // 4. Emite o evento do Socket.io para atualizar visualmente
+                        console.log(`[RASTREIO OMIE] Card #${cardCompleto.id} atualizado | Mudou prazo: ${mudouPrazo} | Mudou desc: ${mudouDescricao} | Coluna confirmada no DB: "${cardCompleto.coluna_nome}" (ID: ${cardCompleto.coluna_id})`);
+
                         if (io) {
-                            // Busca os dados atualizados para compor o payload esperado
-                            const [cardCompletoArr] = await dbPromise.query("SELECT * FROM kanban_cards WHERE id = ?", [cardAlvo.id]);
-                            const cardCompleto = cardCompletoArr[0];
-                            
-                            // Busca as etiquetas atreladas, pois o frontend necessita dessa informação no card_atualizado
                             const [tagsArray] = await dbPromise.query("SELECT etiqueta_id FROM kanban_cards_etiquetas WHERE card_id = ?", [cardAlvo.id]);
                             const tagIds = tagsArray.map(t => t.etiqueta_id);
 
-                            // Formata o payload para imitar perfeitamente o Socket de atualização do Kanban
                             const payloadSocket = {
                                 id: cardCompleto.id,
+                                coluna_id: cardCompleto.coluna_id,
+                                coluna_nome: cardCompleto.coluna_nome,
                                 titulo: cardCompleto.titulo,
                                 descricao: cardCompleto.descricao,
                                 concluido: cardCompleto.concluido,
@@ -396,20 +418,19 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                                 percas_corte: cardCompleto.percas_corte,
                                 etiquetas: tagIds,
                                 usuario: "Omie",
-                                isOmie: true 
+                                isOmie: true
                             };
 
                             io.emit("card_atualizado", payloadSocket);
-                            
+
                             io.emit("webhook_omie_recebido", {
-                                resumo: `Pedido #${numeroPedido} atualizado`,
+                                resumo: `Pedido #${numeroPedido} atualizado (${cardCompleto.coluna_nome || 'mantido na coluna'})`,
                                 status: "Sucesso",
                                 payload: payload
                             });
                         }
-                        console.log(`✅ Dados do pedido #${numeroPedido} atualizados automaticamente.`);
                     } else {
-                        console.log(`[Omie] O pedido #${numeroPedido} foi alterado, mas a data e os itens continuam os mesmos.`);
+                        console.log(`[RASTREIO OMIE] Pedido #${numeroPedido} (Card #${cardAlvo.id} em "${cardAlvo.coluna_nome}") alterado no Omie, sem mudança de prazo/itens.`);
                     }
                 }
             }

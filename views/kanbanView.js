@@ -2309,6 +2309,21 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               const newIndex = novaOrdemArray.length - 1;
               const nomeCol = novaColuna.titulo || 'a nova coluna';
 
+              // Atualiza colunasDados localmente de imediato
+              let cardMovidoLocal = null;
+              for (const col of colunasDados) {
+                  const idx = col.cards.findIndex(c => c.id == cardAbertoId);
+                  if (idx > -1) {
+                      cardMovidoLocal = col.cards.splice(idx, 1)[0];
+                      break;
+                  }
+              }
+              if (cardMovidoLocal) {
+                  cardMovidoLocal.coluna_id = novaColunaId;
+                  novaColuna.cards.push(cardMovidoLocal);
+                  console.log('[RASTREIO KANBAN] Select moveu Card #' + cardAbertoId + ' | Coluna ' + oldColunaId + ' -> ' + novaColunaId + ' (' + nomeCol + ')');
+              }
+
               socket.emit('mover_card', { 
                   cardId: cardAbertoId, 
                   novaColunaId: novaColunaId, 
@@ -2319,6 +2334,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               });
 
               selectColuna.dataset.originalCol = novaColunaId;
+              renderizarKanban();
               mostrarToast('sucesso', 'Movido!', 'Card movido para ' + nomeCol + '.');
           };
 
@@ -2991,6 +3007,24 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                                 const cardsNodes = novaColuna.querySelectorAll('.kanban-card');
                                 const novaOrdemArray = Array.from(cardsNodes).map(el => parseInt(el.dataset.id));
 
+                                // Sincroniza colunasDados localmente na hora do arrasto
+                                let cardArrastado = null;
+                                let colOrigemId = null;
+                                for (const col of colunasDados) {
+                                    const idx = col.cards.findIndex(c => c.id == itemEl.dataset.id);
+                                    if (idx > -1) {
+                                        colOrigemId = col.id;
+                                        cardArrastado = col.cards.splice(idx, 1)[0];
+                                        break;
+                                    }
+                                }
+                                if (cardArrastado) {
+                                    cardArrastado.coluna_id = novaColunaId;
+                                    const colDestino = colunasDados.find(c => c.id == novaColunaId);
+                                    if (colDestino) colDestino.cards.splice(evt.newIndex, 0, cardArrastado);
+                                    console.log('[RASTREIO KANBAN] Arrasto local Card #' + itemEl.dataset.id + ' | Coluna ' + colOrigemId + ' -> ' + novaColunaId + ' (' + novaColunaNome + ')');
+                                }
+
                                 socket.emit('mover_card', { 
                                     cardId: itemEl.dataset.id, 
                                     novaColunaId: novaColunaId, 
@@ -3654,6 +3688,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           });
 
           socket.on('card_movido', (dados) => {
+              console.log('[RASTREIO KANBAN] Socket card_movido recebido | Card #' + dados.cardId + ' -> Coluna "' + dados.nomeColuna + '" (ID: ' + dados.novaColunaId + ') por ' + (dados.usuario || 'N/A'));
               let movedCard = null;
               let oldColName = "";
               for (const col of colunasDados) {
@@ -3728,8 +3763,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               let cardOriginalTitle = 'Uma tarefa';
               
               for (const col of colunasDados) {
-                  const c = col.cards.find(c => c.id == dados.id);
-                  if (c) {
+                  const idx = col.cards.findIndex(c => c.id == dados.id);
+                  if (idx > -1) {
+                      const c = col.cards[idx];
                       cardOriginalTitle = c.titulo || 'Sem Título';
                       if (c.concluido !== dados.concluido) {
                           isStatusChange = true;
@@ -3744,6 +3780,19 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       if (dados.etiquetas !== undefined) c.etiquetas = dados.etiquetas;
                       if (dados.percas_pintura !== undefined) c.percas_pintura = dados.percas_pintura;
                       if (dados.percas_corte !== undefined) c.percas_corte = dados.percas_corte;
+
+                      console.log('[RASTREIO KANBAN] Socket card_atualizado Card #' + dados.id + ' | Local: "' + col.titulo + '" (' + col.id + ') | DB: ' + (dados.coluna_id || 'N/A') + ' | Por: ' + (dados.usuario || 'N/A'));
+
+                      // Sincroniza com a coluna real do banco caso a memória local estivesse defasada
+                      if (dados.coluna_id && String(col.id) !== String(dados.coluna_id)) {
+                          const colCorreta = colunasDados.find(x => String(x.id) === String(dados.coluna_id));
+                          if (colCorreta) {
+                              console.warn('[RASTREIO KANBAN] Corrigindo coluna local do Card #' + dados.id + ': "' + col.titulo + '" -> "' + colCorreta.titulo + '"');
+                              col.cards.splice(idx, 1);
+                              c.coluna_id = colCorreta.id;
+                              colCorreta.cards.push(c);
+                          }
+                      }
                       break;
                   }
               }

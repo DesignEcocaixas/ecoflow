@@ -412,18 +412,17 @@ io.on("connection", (socket) => {
             [dados.colunaId, dados.titulo, dados.descricao], (err, result) => {
                 if (err) return console.error(err);
                 const newId = result.insertId;
-
                 const usuarioCriador = dados.usuario || 'Sistema';
 
+                console.log(`[RASTREIO CARD] CRIADO | Card #${newId} ("${dados.titulo}") | Coluna ID: ${dados.colunaId} | Por: ${usuarioCriador}`);
+
                 db.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Card Criado', ?)", [newId, usuarioCriador]);
-                
-                // Lança para o Menu Lateral
                 db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioCriador} criou o card: "${dados.titulo}"`]);
 
                 db.query("SELECT * FROM kanban_cards WHERE id = ?", [newId], (err, rows) => {
-                    if(rows && rows.length > 0) {
+                    if (rows && rows.length > 0) {
                         const newCard = rows[0];
-                        newCard.usuario = usuarioCriador; 
+                        newCard.usuario = usuarioCriador;
                         io.emit("card_criado", newCard);
                     }
                 });
@@ -433,97 +432,142 @@ io.on("connection", (socket) => {
     // WEBSOCKET: MOVER E REORDENAR CARDS
     socket.on('mover_card', async (dados) => {
         try {
-            await db.promise().query("UPDATE kanban_cards SET coluna_id = ? WHERE id = ?", [dados.novaColunaId, dados.cardId]);
+            const dbPromise = db.promise();
+
+            // Consulta estado anterior para rastreio da trajetória
+            const [[estadoAnterior]] = await dbPromise.query(
+                `SELECT kc.titulo, kc.coluna_id, kcol.titulo AS coluna_nome
+                 FROM kanban_cards kc
+                 LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                 WHERE kc.id = ?`,
+                [dados.cardId]
+            );
+
+            await dbPromise.query("UPDATE kanban_cards SET coluna_id = ? WHERE id = ?", [dados.novaColunaId, dados.cardId]);
 
             if (dados.novaOrdemArray && dados.novaOrdemArray.length > 0) {
                 for (let i = 0; i < dados.novaOrdemArray.length; i++) {
-                    await db.promise().query("UPDATE kanban_cards SET ordem = ? WHERE id = ?", [i, dados.novaOrdemArray[i]]);
+                    await dbPromise.query("UPDATE kanban_cards SET ordem = ? WHERE id = ?", [i, dados.novaOrdemArray[i]]);
                 }
             }
 
+            const tituloCard = estadoAnterior ? estadoAnterior.titulo : "um card";
+            const colOrigemNome = estadoAnterior ? (estadoAnterior.coluna_nome || estadoAnterior.coluna_id) : "N/A";
+            const colOrigemId = estadoAnterior ? estadoAnterior.coluna_id : "N/A";
+
+            console.log(`[RASTREIO CARD] MOVIDO | Card #${dados.cardId} ("${tituloCard}") | "${colOrigemNome}" (ID: ${colOrigemId}) -> "${dados.nomeColuna || dados.novaColunaId}" (ID: ${dados.novaColunaId}) | Por: ${dados.usuario || 'Sistema'}`);
+
             const acaoTexto = dados.nomeColuna ? `Movido para ${dados.nomeColuna}` : 'Moveu ou reordenou o card';
 
-            await db.promise().query(
+            await dbPromise.query(
                 "INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, ?)",
                 [dados.cardId, acaoTexto, dados.usuario || 'Sistema']
             );
-            
-            // Notifica com o título do card
+
             if (dados.nomeColuna) {
-                const [cardData] = await db.promise().query("SELECT titulo FROM kanban_cards WHERE id = ?", [dados.cardId]);
-                const tituloCard = cardData.length > 0 ? cardData[0].titulo : "um card";
-                
-                await db.promise().query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${dados.usuario || 'Sistema'} moveu o card "${tituloCard}" para a coluna "${dados.nomeColuna}"`]);
+                await dbPromise.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${dados.usuario || 'Sistema'} moveu o card "${tituloCard}" para a coluna "${dados.nomeColuna}"`]);
             }
 
-            io.emit('card_movido', dados);
+            io.emit('card_movido', {
+                ...dados,
+                colunaAnteriorId: colOrigemId
+            });
 
         } catch (error) {
-            console.error("Erro ao mover e reordenar card:", error);
+            console.error("[RASTREIO CARD] Erro ao mover e reordenar card:", error);
         }
     });
 
     // EDITAR CARD KANBAN (ÚNICO E MULTI-DADOS)
-    socket.on("atualizar_card", (dados) => {
-        const query = "UPDATE kanban_cards SET titulo = ?, descricao = ?, concluido = ?, prazo = ?, prioridade = ?, percas_pintura = ?, percas_corte = ? WHERE id = ?";
-        const valores = [
-            dados.titulo,
-            dados.descricao,
-            dados.concluido,
-            dados.prazo || null,
-            dados.prioridade || 'normal', 
-            dados.percas_pintura || null, 
-            dados.percas_corte || null,   
-            dados.id
-        ];
+    socket.on("atualizar_card", async (dados) => {
+        try {
+            const dbPromise = db.promise();
+            const query = "UPDATE kanban_cards SET titulo = ?, descricao = ?, concluido = ?, prazo = ?, prioridade = ?, percas_pintura = ?, percas_corte = ? WHERE id = ?";
+            const valores = [
+                dados.titulo,
+                dados.descricao,
+                dados.concluido,
+                dados.prazo || null,
+                dados.prioridade || 'normal',
+                dados.percas_pintura || null,
+                dados.percas_corte || null,
+                dados.id
+            ];
 
-        db.query(query, valores, (err) => {
-            if (err) return console.error("Erro ao atualizar card:", err);
+            await dbPromise.query(query, valores);
 
             if (dados.etiquetas !== undefined) {
-                db.query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [dados.id], () => {
-                    if (dados.etiquetas.length > 0) {
-                        const values = dados.etiquetas.map(tagId => [dados.id, tagId]);
-                        db.query("INSERT INTO kanban_cards_etiquetas (card_id, etiqueta_id) VALUES ?", [values], () => {
-                            io.emit("card_atualizado", dados);
-                        });
-                    } else {
-                        io.emit("card_atualizado", dados);
-                    }
-                });
-            } else {
-                io.emit("card_atualizado", dados);
+                await dbPromise.query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [dados.id]);
+                if (dados.etiquetas.length > 0) {
+                    const values = dados.etiquetas.map(tagId => [dados.id, tagId]);
+                    await dbPromise.query("INSERT INTO kanban_cards_etiquetas (card_id, etiqueta_id) VALUES ?", [values]);
+                }
             }
 
+            const [[cardAtual]] = await dbPromise.query(
+                `SELECT kc.coluna_id, kcol.titulo AS coluna_nome
+                 FROM kanban_cards kc
+                 LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                 WHERE kc.id = ?`,
+                [dados.id]
+            );
+
+            console.log(`[RASTREIO CARD] ATUALIZADO | Card #${dados.id} ("${dados.titulo}") | Coluna mantida: "${cardAtual?.coluna_nome || 'N/A'}" (ID: ${cardAtual?.coluna_id || 'N/A'}) | Por: ${dados.usuario || 'Sistema'}`);
+
+            io.emit("card_atualizado", {
+                ...dados,
+                coluna_id: cardAtual ? cardAtual.coluna_id : undefined,
+                coluna_nome: cardAtual ? cardAtual.coluna_nome : undefined
+            });
+
             const acao = dados.concluido ? "Marcado como Concluído" : "Informações atualizadas";
-            db.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, ?)",
-                [dados.id, acao, dados.usuario || 'Sistema']);
-                
-            // Lança para o Menu Lateral
-            db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${dados.usuario || 'Sistema'} atualizou o card: "${dados.titulo}"`]);
-        });
+            await dbPromise.query(
+                "INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, ?)",
+                [dados.id, acao, dados.usuario || 'Sistema']
+            );
+
+            await dbPromise.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${dados.usuario || 'Sistema'} atualizou o card: "${dados.titulo}"`]);
+        } catch (err) {
+            console.error("[RASTREIO CARD] Erro ao atualizar card:", err);
+        }
     });
 
     // APAGAR CARD
-    socket.on("deletar_card", (dados) => {
+    socket.on("deletar_card", async (dados) => {
         const cardId = typeof dados === 'object' ? dados.id : dados;
         const usuario = typeof dados === 'object' && dados.usuario ? dados.usuario : 'Um colega';
+        const silencioso = typeof dados === 'object' && !!dados.silencioso;
 
-        // Busca o título antes de excluir o registro do banco
-        db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, results) => {
-            const tituloCard = (results && results.length > 0) ? results[0].titulo : "um card";
+        // Se for remoção silenciosa (transferência entre workspaces), NÃO apaga do banco
+        if (silencioso) {
+            console.log(`[RASTREIO CARD] TRANSFERÊNCIA (REMOÇÃO VISUAL) | Card #${cardId} mantido no DB na coluna de destino | Por: ${usuario}`);
+            io.emit("card_deletado", { id: cardId, usuario, silencioso: true });
+            return;
+        }
 
-            db.query("DELETE FROM kanban_cards WHERE id = ?", [cardId], (err) => {
-                if (err) return console.error(err);
-                
-                registrarLogSistema(usuario, 'Exclusão', 'Kanban Cards', `Excluiu o card "${tituloCard}" (ID ${cardId}).`);
-                
-                // Lança a notificação com o título recuperado
-                db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuario} excluiu o card "${tituloCard}"`]);
-                
-                io.emit("card_deletado", { id: cardId, usuario: usuario });
-            });
-        });
+        try {
+            const dbPromise = db.promise();
+            const [[infoCard]] = await dbPromise.query(
+                `SELECT kc.titulo, kc.coluna_id, kcol.titulo AS coluna_nome
+                 FROM kanban_cards kc
+                 LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                 WHERE kc.id = ?`,
+                [cardId]
+            );
+
+            const tituloCard = infoCard ? infoCard.titulo : "um card";
+
+            await dbPromise.query("DELETE FROM kanban_cards WHERE id = ?", [cardId]);
+
+            console.log(`[RASTREIO CARD] EXCLUÍDO | Card #${cardId} ("${tituloCard}") | Estava na coluna: "${infoCard?.coluna_nome || 'N/A'}" (ID: ${infoCard?.coluna_id || 'N/A'}) | Por: ${usuario}`);
+
+            registrarLogSistema(usuario, 'Exclusão', 'Kanban Cards', `Excluiu o card "${tituloCard}" (ID ${cardId}).`);
+            await dbPromise.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuario} excluiu o card "${tituloCard}"`]);
+
+            io.emit("card_deletado", { id: cardId, usuario, silencioso: false });
+        } catch (err) {
+            console.error("[RASTREIO CARD] Erro ao excluir card:", err);
+        }
     });
 });
 

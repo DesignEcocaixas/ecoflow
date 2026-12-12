@@ -436,6 +436,66 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
             }
         }
 
+        // AÇÃO 3: PEDIDO EXCLUÍDO -> EXCLUIR CARD DO KANBAN
+        if (payload.topic === "VendaProduto.Excluida") {
+            const numeroPedido = event.numeroPedido || event.numero_pedido;
+
+            if (!numeroPedido) {
+                console.log(`[RASTREIO OMIE] VendaProduto.Excluida recebido sem numeroPedido (${empresaConfig.nome}).`);
+            } else {
+                const [cardsExistentes] = await dbPromise.query(
+                    `SELECT kc.id, kc.titulo, kc.coluna_id, kcol.titulo AS coluna_nome
+                     FROM kanban_cards kc
+                     LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                     WHERE kc.titulo LIKE ?`,
+                    [`${numeroPedido} - %`]
+                );
+
+                const cardAlvo = cardsExistentes.find(c => (c.titulo || '').includes(empresaConfig.nome)) || cardsExistentes[0];
+
+                if (!cardAlvo) {
+                    console.log(`[RASTREIO OMIE] Pedido #${numeroPedido} (${empresaConfig.nome}) excluído no Omie, mas nenhum card correspondente foi encontrado no Kanban.`);
+                } else {
+                    // 1. Remove arquivos físicos dos anexos do card (se houver)
+                    const [anexos] = await dbPromise.query("SELECT nome_arquivo FROM kanban_anexos WHERE card_id = ?", [cardAlvo.id]);
+                    for (const anexo of anexos) {
+                        if (anexo.nome_arquivo) {
+                            const caminhoFisico = path.join(__dirname, "..", "uploads", anexo.nome_arquivo);
+                            if (fs.existsSync(caminhoFisico)) fs.unlinkSync(caminhoFisico);
+                        }
+                    }
+
+                    // 2. Remove o card e seus vínculos no banco
+                    await dbPromise.query("DELETE FROM kanban_anexos WHERE card_id = ?", [cardAlvo.id]);
+                    await dbPromise.query("DELETE FROM kanban_historico WHERE card_id = ?", [cardAlvo.id]);
+                    await dbPromise.query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [cardAlvo.id]);
+                    await dbPromise.query("DELETE FROM kanban_cards WHERE id = ?", [cardAlvo.id]);
+
+                    await dbPromise.query(
+                        "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')",
+                        [`Omie excluiu o card "${cardAlvo.titulo}" (pedido #${numeroPedido} excluído no Omie)`]
+                    );
+
+                    console.log(`[RASTREIO OMIE] Card #${cardAlvo.id} ("${cardAlvo.titulo}") EXCLUÍDO via Omie | Estava na coluna: "${cardAlvo.coluna_nome || 'N/A'}" (ID: ${cardAlvo.coluna_id})`);
+
+                    // 3. Remove em tempo real no quadro aberto e notifica
+                    if (io) {
+                        io.emit("card_deletado", {
+                            id: cardAlvo.id,
+                            usuario: "Omie",
+                            silencioso: true
+                        });
+
+                        io.emit("webhook_omie_recebido", {
+                            resumo: `Pedido #${numeroPedido} excluído no Omie — card removido do Kanban.`,
+                            status: "Sucesso",
+                            payload: payload
+                        });
+                    }
+                }
+            }
+        }
+
     } catch (error) {
         console.error("Erro no processamento do Webhook Omie:", error);
     }

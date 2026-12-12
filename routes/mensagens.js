@@ -170,6 +170,15 @@ const EMPRESAS_OMIE = {
     }
 };
 
+// FUNÇÃO AUXILIAR: DECODIFICAR ENTIDADES HTML RETORNADAS PELA API DO OMIE
+function decodificarEntidadesOmie(str) {
+    if (!str) return "";
+    return String(str)
+        .replace(/&apos;|&#0?39;/gi, "'")
+        .replace(/&quot;|&#0?34;/gi, '"')
+        .replace(/&amp;/gi, "&");
+}
+
 // FUNÇÃO AUXILIAR: BUSCAR PEDIDO E CLIENTE NO OMIE
 async function buscarDetalhesOmie(appKey, appSecret, idPedido, idCliente) {
     try {
@@ -269,8 +278,8 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
             if (!dados || !dados.pedido) return res.status(200).send("OK");
 
             const cli = dados.cliente;
-            const clienteNome = cli.nome_fantasia || cli.razao_social || "Cliente Desconhecido";
-            const autor = payload.author && payload.author.name ? payload.author.name.toUpperCase() : "SISTEMA";
+            const clienteNome = decodificarEntidadesOmie(cli.nome_fantasia || cli.razao_social || "Cliente Desconhecido");
+            const autor = decodificarEntidadesOmie(payload.author && payload.author.name ? payload.author.name.toUpperCase() : "SISTEMA");
 
             const tituloCard = `${event.numeroPedido} - ${clienteNome} - (${autor}) - ${empresaConfig.nome}`;
 

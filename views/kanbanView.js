@@ -1305,10 +1305,19 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
       
       <script>
 
+            // Decodifica entidades HTML vindas do Omie (ex: &apos;, &amp;, &quot;)
+            window.decodeHtmlEntities = function(str) {
+                if (!str) return '';
+                return String(str)
+                    .replace(/&apos;|&#0?39;/gi, "'")
+                    .replace(/&quot;|&#0?34;/gi, '"')
+                    .replace(/&amp;/gi, '&');
+            };
+
             // Função global para evitar quebra do HTML nos atributos
             window.escapeHtmlAttr = function(str) {
                 if (!str) return '';
-                return String(str)
+                return window.decodeHtmlEntities(str)
                     .replace(/&/g, '&amp;')
                     .replace(/"/g, '&quot;')
                     .replace(/'/g, '&#39;')
@@ -3161,7 +3170,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               cardAbertoId = cardId;
               
               document.getElementById('modalCardIdBadge').innerText = "#" + cardId;
-              document.getElementById('modalCardTitulo').innerText = cardData.titulo;
+              document.getElementById('modalCardTitulo').innerText = window.decodeHtmlEntities(cardData.titulo);
               
               const descEl = document.getElementById('modalCardDescricao');
               descEl.innerHTML = cardData.descricao || '';
@@ -3806,7 +3815,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               }
               
               if (cardAbertoId == dados.id) {
-                  if (document.activeElement.id !== 'modalCardTitulo') document.getElementById('modalCardTitulo').innerText = dados.titulo;
+                  if (document.activeElement.id !== 'modalCardTitulo') document.getElementById('modalCardTitulo').innerText = window.decodeHtmlEntities(dados.titulo);
                   if (document.activeElement.id !== 'modalCardDescricao') document.getElementById('modalCardDescricao').innerHTML = dados.descricao;
                   document.getElementById('modalCardStatus').checked = !!dados.concluido;
                   

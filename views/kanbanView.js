@@ -3816,7 +3816,23 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               
               if (cardAbertoId == dados.id) {
                   if (document.activeElement.id !== 'modalCardTitulo') document.getElementById('modalCardTitulo').innerText = window.decodeHtmlEntities(dados.titulo);
-                  if (document.activeElement.id !== 'modalCardDescricao') document.getElementById('modalCardDescricao').innerHTML = dados.descricao;
+                  if (document.activeElement.id !== 'modalCardDescricao') {
+                      const descElModal = document.getElementById('modalCardDescricao');
+                      descElModal.innerHTML = dados.descricao || '';
+                      descElModal.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                          cb.removeAttribute('disabled');
+                          cb.style.cursor = 'pointer';
+                          const parent = cb.parentElement;
+                          if (cb.checked) {
+                              parent.style.textDecoration = 'line-through';
+                              parent.style.opacity = '0.5';
+                          } else {
+                              parent.style.textDecoration = 'none';
+                              parent.style.opacity = '1';
+                          }
+                      });
+                      autoLinkify(descElModal);
+                  }
                   document.getElementById('modalCardStatus').checked = !!dados.concluido;
                   
                   const prazoInput = document.getElementById('modalCardPrazo');

@@ -94,6 +94,139 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
 };
 app.set("registrarRastreioCard", registrarRastreioCard);
 
+// AUDITORIA DE ALTERAÇÕES NA OBSERVAÇÃO/DESCRIÇÃO FEITAS NO PRÓPRIO ECOFLOW
+const auditarEdicaoDescricaoEcoflow = (htmlAntesRaw, htmlDepoisRaw) => {
+    const htmlAntes = String(htmlAntesRaw || "");
+    const htmlDepois = String(htmlDepoisRaw || "");
+    const limparTexto = (h) => String(h || "")
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/<[^>]*>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const extrairObsGeral = (h) => {
+        const m = h.match(/<div\b[^>]*(?:data-omie-obs-geral=["']1["']|border-left:\s*3px\s+solid\s+#ffc107)[^>]*>([\s\S]*?)<\/div>/i);
+        return m ? { raw: m[0], texto: limparTexto(m[1]) } : null;
+    };
+
+    const extrairItens = (h) => {
+        const divs = h.match(/<div\b[^>]*>[\s\S]*?<\/div>/gi) || [];
+        return divs
+            .filter(d => /<input\b[^>]*type=["']?checkbox["']?/i.test(d))
+            .map((raw, idx) => {
+                const mKey = raw.match(/data-omie-item=["']([^"']+)["']/i);
+                const checked = /<input\b[^>]*\bchecked\b/i.test(raw);
+                const riscado = /line-through/i.test(raw);
+                return {
+                    key: mKey ? mKey[1] : `linha_${idx + 1}`,
+                    raw,
+                    texto: limparTexto(raw),
+                    checked,
+                    riscado
+                };
+            });
+    };
+
+    const observacaoAlterada = htmlAntes.trim() !== htmlDepois.trim();
+    const partesAlteradas = [];
+
+    const obsAntes = extrairObsGeral(htmlAntes);
+    const obsDepois = extrairObsGeral(htmlDepois);
+    if ((obsAntes?.texto || "") !== (obsDepois?.texto || "")) {
+        partesAlteradas.push({
+            parte: "observacao_geral",
+            antes: obsAntes?.texto || "(vazio)",
+            depois: obsDepois?.texto || "(removida)"
+        });
+    }
+
+    const itensAntes = extrairItens(htmlAntes);
+    const itensDepois = extrairItens(htmlDepois);
+    const mapaDepois = new Map(itensDepois.map(i => [i.key, i]));
+    const chavesAntes = new Set(itensAntes.map(i => i.key));
+
+    let demaisTotal = 0;
+    let demaisPreservados = 0;
+
+    for (const itA of itensAntes) {
+        const itD = mapaDepois.get(itA.key);
+        if (!itD) {
+            partesAlteradas.push({
+                parte: "item_removido",
+                item_key: itA.key,
+                antes: itA.texto,
+                depois: null
+            });
+            continue;
+        }
+
+        const mudouCheck = itA.checked !== itD.checked;
+        const mudouTexto = itA.texto !== itD.texto;
+
+        if (!mudouCheck && !mudouTexto) {
+            demaisTotal++;
+            if (itA.raw === itD.raw || (itA.riscado === itD.riscado && itA.checked === itD.checked)) {
+                demaisPreservados++;
+            }
+        } else {
+            if (mudouCheck) {
+                partesAlteradas.push({
+                    parte: "item_checkbox",
+                    item_key: itA.key,
+                    item: itD.texto || itA.texto,
+                    antes: itA.checked ? "concluído" : "pendente",
+                    depois: itD.checked ? "concluído" : "pendente"
+                });
+            }
+            if (mudouTexto) {
+                partesAlteradas.push({
+                    parte: "item_texto_ou_quantidade",
+                    item_key: itA.key,
+                    antes: itA.texto,
+                    depois: itD.texto
+                });
+            }
+        }
+    }
+
+    for (const itD of itensDepois) {
+        if (!chavesAntes.has(itD.key)) {
+            partesAlteradas.push({
+                parte: "item_adicionado",
+                item_key: itD.key,
+                antes: null,
+                depois: itD.texto
+            });
+        }
+    }
+
+    if (observacaoAlterada && partesAlteradas.length === 0) {
+        partesAlteradas.push({
+            parte: "texto_livre_ou_formatacao",
+            antes: limparTexto(htmlAntes).slice(0, 200),
+            depois: limparTexto(htmlDepois).slice(0, 200)
+        });
+    }
+
+    const checkedAntes = itensAntes.filter(i => i.checked).length;
+    const checkedDepois = itensDepois.filter(i => i.checked).length;
+    const demaisItensIntactos = demaisPreservados === demaisTotal;
+
+    return {
+        origem_alteracao: "ECOFLOW",
+        observacao_alterada: observacaoAlterada,
+        partes_alteradas: partesAlteradas,
+        preservacao: {
+            formatacao_e_demais_itens_preservados: demaisItensIntactos,
+            demais_itens_intactos: demaisItensIntactos,
+            demais_itens_preservados: `${demaisPreservados}/${demaisTotal}`,
+            checkboxes_marcados_antes: checkedAntes,
+            checkboxes_marcados_depois: checkedDepois
+        }
+    };
+};
+
 const motoristasOnline = new Map();
 // NOVA ESTRUTURA PARA PRESENÇA NOS WORKSPACES
 const kanbanPresenca = new Map(); 
@@ -526,6 +659,16 @@ io.on("connection", (socket) => {
     socket.on("atualizar_card", async (dados) => {
         try {
             const dbPromise = db.promise();
+
+            // Captura estado anterior para auditar exatamente o que o usuário alterou no Ecoflow
+            const [[cardAntes]] = await dbPromise.query(
+                `SELECT kc.*, kcol.titulo AS coluna_nome
+                 FROM kanban_cards kc
+                 LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+                 WHERE kc.id = ?`,
+                [dados.id]
+            );
+
             const query = "UPDATE kanban_cards SET titulo = ?, descricao = ?, concluido = ?, prazo = ?, prioridade = ?, percas_pintura = ?, percas_corte = ? WHERE id = ?";
             const valores = [
                 dados.titulo,
@@ -556,19 +699,36 @@ io.on("connection", (socket) => {
                 [dados.id]
             );
 
+            const auditoriaObs = auditarEdicaoDescricaoEcoflow(cardAntes ? cardAntes.descricao : "", dados.descricao || "");
+            const outrosCampos = [];
+            if (cardAntes) {
+                if ((cardAntes.titulo || "") !== (dados.titulo || "")) outrosCampos.push("título");
+                if (Boolean(cardAntes.concluido) !== Boolean(dados.concluido)) outrosCampos.push("status");
+                const prazoAntes = cardAntes.prazo ? new Date(cardAntes.prazo).toISOString().split("T")[0] : "";
+                if (prazoAntes !== (dados.prazo || "")) outrosCampos.push("prazo");
+                if ((cardAntes.prioridade || "normal") !== (dados.prioridade || "normal")) outrosCampos.push("prioridade");
+            }
+
+            const resumoPartes = auditoriaObs.partes_alteradas.map(p => p.parte).join(", ");
+            const pres = auditoriaObs.preservacao;
+            const statusPreservacao = pres.formatacao_e_demais_itens_preservados
+                ? `PRESERVADOS (${pres.demais_itens_preservados} itens, ${pres.checkboxes_marcados_depois} checks)`
+                : `ALERTA (${pres.demais_itens_preservados} itens)`;
+
             await registrarRastreioCard(
-                "ATUALIZADO",
-                `Card #${dados.id} ("${dados.titulo}") | Coluna: "${cardAtual?.coluna_nome || 'N/A'}" | Por: ${dados.usuario || 'Sistema'}`,
+                "ECOFLOW_ATUALIZADO",
+                `[ECOFLOW] Card #${dados.id} ("${dados.titulo}") | Obs. alterada: ${auditoriaObs.observacao_alterada ? `SIM (${resumoPartes})` : "NÃO"}${outrosCampos.length ? ` | Campos: ${outrosCampos.join(", ")}` : ""} | Demais itens: ${statusPreservacao} | Por: ${dados.usuario || "Sistema"}`,
                 {
+                    origem_alteracao: "ECOFLOW",
                     card_id: dados.id,
                     titulo: dados.titulo,
                     coluna_id: cardAtual?.coluna_id || null,
                     coluna_nome: cardAtual?.coluna_nome || null,
-                    concluido: !!dados.concluido,
-                    prazo: dados.prazo || null,
-                    prioridade: dados.prioridade || 'normal',
-                    usuario: dados.usuario || 'Sistema'
-                }
+                    usuario: dados.usuario || "Sistema",
+                    outros_campos_alterados: outrosCampos,
+                    auditoria_observacao: auditoriaObs
+                },
+                "ECOFLOW"
             );
 
             io.emit("card_atualizado", {

@@ -349,41 +349,117 @@ function atualizarObsGeralNoHtml(htmlAtual, prevObs, currObs) {
     return htmlAtual;
 }
 
+function extrairDivsCheckbox(html) {
+    const todasDivs = String(html || "").match(/<div\b[^>]*>[\s\S]*?<\/div>/gi) || [];
+    return todasDivs.filter(d => /<input\b[^>]*type=["']?checkbox["']?/i.test(d));
+}
+
+function contarCheckboxesMarcados(html) {
+    const inputs = String(html || "").match(/<input\b[^>]*>/gi) || [];
+    return inputs.filter(tag => /type=["']?checkbox["']?/i.test(tag) && /\bchecked\b/i.test(tag)).length;
+}
+
+function extrairBlocoObsGeralRaw(html) {
+    const s = String(html || "");
+    const m1 = s.match(/<div\b[^>]*data-omie-obs-geral=["']1["'][^>]*>[\s\S]*?<\/div>/i);
+    if (m1) return m1[0];
+    const m2 = s.match(/<div\b[^>]*border-left:\s*3px\s+solid\s+#ffc107[^>]*>[\s\S]*?<\/div>/i);
+    return m2 ? m2[0] : null;
+}
+
+function auditarPreservacaoOmie(htmlAntes, htmlDepois, blocosAlvoAlterados, obsGeralAlterada, modoMerge, partesAlteradas) {
+    const itensAntes = extrairDivsCheckbox(htmlAntes);
+    const naoAlteradosAntes = itensAntes.filter(div => !blocosAlvoAlterados.has(div));
+    const preservadosCount = naoAlteradosAntes.filter(div => htmlDepois.includes(div)).length;
+    const demaisItensIntactos = preservadosCount === naoAlteradosAntes.length;
+
+    const checkedAntes = contarCheckboxesMarcados(htmlAntes);
+    const checkedDepois = contarCheckboxesMarcados(htmlDepois);
+    const checkboxesPreservados = checkedDepois >= checkedAntes;
+
+    const riscadosAntes = (String(htmlAntes || "").match(/line-through/gi) || []).length;
+    const riscadosDepois = (String(htmlDepois || "").match(/line-through/gi) || []).length;
+
+    let obsGeralIntacta = true;
+    if (!obsGeralAlterada) {
+        const obsAntesRaw = extrairBlocoObsGeralRaw(htmlAntes);
+        if (obsAntesRaw) {
+            obsGeralIntacta = htmlDepois.includes(obsAntesRaw);
+        }
+    }
+
+    const tudoPreservado = demaisItensIntactos && checkboxesPreservados && obsGeralIntacta;
+
+    return {
+        origem_alteracao: "OMIE",
+        modo_merge: modoMerge,
+        observacao_alterada: partesAlteradas.length > 0 && htmlAntes !== htmlDepois,
+        partes_alteradas: partesAlteradas,
+        preservacao: {
+            formatacao_e_demais_itens_preservados: tudoPreservado,
+            demais_itens_intactos: demaisItensIntactos,
+            demais_itens_preservados: `${preservadosCount}/${naoAlteradosAntes.length}`,
+            checkboxes_marcados_antes: checkedAntes,
+            checkboxes_marcados_depois: checkedDepois,
+            checkboxes_preservados: checkboxesPreservados,
+            itens_riscados_antes: riscadosAntes,
+            itens_riscados_depois: riscadosDepois,
+            obs_geral_intacta: obsGeralIntacta
+        }
+    };
+}
+
 function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual) {
     if (!dbDescAtual || !dbDescAtual.trim()) {
+        const htmlInicial = montarDescricaoInicialOmie(snapshotAtual);
+        const partes = [{ parte: "descricao_completa", acao: "inicializada", antes: "", depois: "Criada a partir do Omie" }];
         return {
-            html: montarDescricaoInicialOmie(snapshotAtual),
-            alteracoes: ["Descrição inicializada via Omie"]
+            html: htmlInicial,
+            alteracoes: ["Descrição inicializada via Omie"],
+            auditoria: auditarPreservacaoOmie("", htmlInicial, new Set(), true, "inicial", partes)
         };
     }
 
     let htmlAtual = dbDescAtual;
     const alteracoes = [];
+    const partesAlteradas = [];
     const blocosUsados = new Set();
+    const blocosAlvoAlterados = new Set();
+    let obsGeralAlterada = false;
 
     // -----------------------------------------------------------------
     // CASO 1: CARD JÁ POSSUI SNAPSHOT (MERGE CIRÚRGICO 3-WAY)
     // -----------------------------------------------------------------
     if (snapshotAnterior && Array.isArray(snapshotAnterior.itens)) {
-        // 1.1 Observação geral do pedido (só mexe se mudou no Omie)
         if (snapshotAtual.obs_venda !== (snapshotAnterior.obs_venda || "")) {
             htmlAtual = atualizarObsGeralNoHtml(htmlAtual, snapshotAnterior.obs_venda || "", snapshotAtual.obs_venda);
+            obsGeralAlterada = true;
             alteracoes.push("Observação geral do pedido");
+            partesAlteradas.push({
+                parte: "observacao_geral",
+                antes: snapshotAnterior.obs_venda || "(vazio)",
+                depois: snapshotAtual.obs_venda || "(removida)"
+            });
         }
 
         const mapaPrev = new Map(snapshotAnterior.itens.map(it => [it.key, it]));
         const chavesAtuais = new Set(snapshotAtual.itens.map(it => it.key));
 
-        // 1.2 Itens existentes ou adicionados no Omie
         for (const curr of snapshotAtual.itens) {
             const prev = mapaPrev.get(curr.key);
 
-            // Item novo incluído no Omie
             if (!prev) {
                 const blocoExistente = localizarDivItemNoHtml(htmlAtual, curr.key, [curr.descricao], blocosUsados);
                 if (!blocoExistente) {
                     htmlAtual += renderizarLinhaItemOmie(curr);
                     alteracoes.push(`Item adicionado (${curr.descricao})`);
+                    partesAlteradas.push({
+                        parte: "item_adicionado",
+                        item_key: curr.key,
+                        item: curr.descricao,
+                        antes: null,
+                        depois: `${curr.descricao} x ${curr.quantidade}${curr.obs_item ? " - " + curr.obs_item : ""}`
+                    });
                 }
                 continue;
             }
@@ -392,7 +468,6 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
             const mudouQtd = String(curr.quantidade) !== String(prev.quantidade);
             const mudouObs = curr.obs_item !== prev.obs_item;
 
-            // Nenhuma alteração neste item no Omie -> preserva 100% do que o usuário fez no Ecoflow
             if (!mudouDesc && !mudouQtd && !mudouObs) {
                 continue;
             }
@@ -401,15 +476,14 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
             if (!blocoOriginal) continue;
 
             blocosUsados.add(blocoOriginal);
+            blocosAlvoAlterados.add(blocoOriginal);
             let blocoEditado = blocoOriginal;
             const keyAttr = escapeHtmlOmie(curr.key);
 
-            // Garante data-omie-item preservando todos os estilos/classes da div
             if (!/data-omie-item=/i.test(blocoEditado)) {
                 blocoEditado = blocoEditado.replace(/^<div\b/i, () => `<div data-omie-item="${keyAttr}"`);
             }
 
-            // Atualiza descrição somente se mudou no Omie
             if (mudouDesc) {
                 const regexSpanDesc = new RegExp(`(<span\\b[^>]*data-omie-desc=["']${escapeRegexOmie(curr.key)}["'][^>]*>)[\\s\\S]*?(<\\/span>)`, "i");
                 if (regexSpanDesc.test(blocoEditado)) {
@@ -419,9 +493,14 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
                     blocoEditado = blocoEditado.replace(regexPrevDesc, () => escapeHtmlOmie(curr.descricao));
                 }
                 alteracoes.push(`Descrição do item (${curr.descricao})`);
+                partesAlteradas.push({
+                    parte: "item_descricao",
+                    item_key: curr.key,
+                    antes: prev.descricao,
+                    depois: curr.descricao
+                });
             }
 
-            // Atualiza quantidade somente se mudou no Omie
             if (mudouQtd) {
                 const regexQtdTag = new RegExp(`(<b\\b[^>]*data-omie-qtd=["']${escapeRegexOmie(curr.key)}["'][^>]*>)[\\s\\S]*?(<\\/b>)`, "i");
                 if (regexQtdTag.test(blocoEditado)) {
@@ -433,9 +512,15 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
                     }
                 }
                 alteracoes.push(`Quantidade do item (${curr.descricao})`);
+                partesAlteradas.push({
+                    parte: "item_quantidade",
+                    item_key: curr.key,
+                    item: curr.descricao,
+                    antes: String(prev.quantidade),
+                    depois: String(curr.quantidade)
+                });
             }
 
-            // Atualiza observação do item somente se mudou no Omie
             if (mudouObs) {
                 const novoObsConteudo = curr.obs_item ? ` - ${escapeHtmlOmie(curr.obs_item)}` : "";
                 const regexSpanObs = new RegExp(`(<span\\b[^>]*data-omie-obs-item=["']${escapeRegexOmie(curr.key)}["'][^>]*>)[\\s\\S]*?(<\\/span>)`, "i");
@@ -457,6 +542,13 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
                     blocoEditado = blocoEditado.replace(/<\/div>\s*$/i, () => `<span data-omie-obs-item="${keyAttr}">${novoObsConteudo}</span></div>`);
                 }
                 alteracoes.push(`Observação do item (${curr.descricao})`);
+                partesAlteradas.push({
+                    parte: "item_observacao",
+                    item_key: curr.key,
+                    item: curr.descricao,
+                    antes: prev.obs_item || "(vazio)",
+                    depois: curr.obs_item || "(removida)"
+                });
             }
 
             if (blocoEditado !== blocoOriginal) {
@@ -464,38 +556,61 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
             }
         }
 
-        // 1.3 Itens removidos no Omie
         for (const prev of snapshotAnterior.itens) {
             if (!chavesAtuais.has(prev.key)) {
                 const blocoRemovido = localizarDivItemNoHtml(htmlAtual, prev.key, [prev.descricao], blocosUsados);
                 if (blocoRemovido) {
+                    blocosAlvoAlterados.add(blocoRemovido);
                     const jaConcluido = /checked/i.test(blocoRemovido);
                     if (jaConcluido) {
                         if (!/\[REMOVIDO NO OMIE\]/i.test(blocoRemovido)) {
                             const blocoMarcado = blocoRemovido.replace(/<\/div>\s*$/i, () => ` <span style="color:#dc3545; font-weight:bold;">[REMOVIDO NO OMIE]</span></div>`);
                             htmlAtual = htmlAtual.replace(blocoRemovido, () => blocoMarcado);
                             alteracoes.push(`Item marcado como removido (${prev.descricao})`);
+                            partesAlteradas.push({
+                                parte: "item_removido_ja_concluido",
+                                item_key: prev.key,
+                                item: prev.descricao,
+                                antes: prev.descricao,
+                                depois: "[REMOVIDO NO OMIE] (checkbox preservado)"
+                            });
                         }
                     } else {
                         htmlAtual = htmlAtual.replace(blocoRemovido, () => "");
                         alteracoes.push(`Item removido (${prev.descricao})`);
+                        partesAlteradas.push({
+                            parte: "item_removido",
+                            item_key: prev.key,
+                            item: prev.descricao,
+                            antes: prev.descricao,
+                            depois: null
+                        });
                     }
                 }
             }
         }
 
-        return { html: htmlAtual, alteracoes };
+        return {
+            html: htmlAtual,
+            alteracoes,
+            auditoria: auditarPreservacaoOmie(dbDescAtual, htmlAtual, blocosAlvoAlterados, obsGeralAlterada, "3-way (com snapshot)", partesAlteradas)
+        };
     }
 
     // -----------------------------------------------------------------
     // CASO 2: CARD ANTIGO (SEM SNAPSHOT AINDA) — MODO CONSERVADOR
-    // Preserva 100% das edições/checkboxes do usuário e só acrescenta novidades
     // -----------------------------------------------------------------
     if (snapshotAtual.obs_venda) {
         const obsNorm = normalizarTextoComparacao(snapshotAtual.obs_venda);
         if (obsNorm && !normalizarTextoComparacao(htmlAtual).includes(obsNorm)) {
             htmlAtual = atualizarObsGeralNoHtml(htmlAtual, "", snapshotAtual.obs_venda);
+            obsGeralAlterada = true;
             alteracoes.push("Observação geral adicionada");
+            partesAlteradas.push({
+                parte: "observacao_geral",
+                antes: "(não constava)",
+                depois: snapshotAtual.obs_venda
+            });
         }
     }
 
@@ -513,24 +628,44 @@ function aplicarMergeDescricaoOmie(dbDescAtual, snapshotAnterior, snapshotAtual)
             if (curr.obs_item) {
                 const obsNorm = normalizarTextoComparacao(curr.obs_item);
                 if (obsNorm && !normalizarTextoComparacao(blocoEditado).includes(obsNorm)) {
+                    blocosAlvoAlterados.add(blocoOriginal);
                     blocoEditado = blocoEditado.replace(
                         /<\/div>\s*$/i,
                         () => `<span data-omie-obs-item="${keyAttr}"> - ${escapeHtmlOmie(curr.obs_item)}</span></div>`
                     );
                     alteracoes.push(`Observação incluída no item (${curr.descricao})`);
+                    partesAlteradas.push({
+                        parte: "item_observacao",
+                        item_key: curr.key,
+                        item: curr.descricao,
+                        antes: "(não constava)",
+                        depois: curr.obs_item
+                    });
                 }
             }
 
             if (blocoEditado !== blocoOriginal) {
+                if (!blocosAlvoAlterados.has(blocoOriginal)) blocosAlvoAlterados.add(blocoOriginal);
                 htmlAtual = htmlAtual.replace(blocoOriginal, () => blocoEditado);
             }
         } else {
             htmlAtual += renderizarLinhaItemOmie(curr);
             alteracoes.push(`Item adicionado (${curr.descricao})`);
+            partesAlteradas.push({
+                parte: "item_adicionado",
+                item_key: curr.key,
+                item: curr.descricao,
+                antes: null,
+                depois: `${curr.descricao} x ${curr.quantidade}${curr.obs_item ? " - " + curr.obs_item : ""}`
+            });
         }
     }
 
-    return { html: htmlAtual, alteracoes };
+    return {
+        html: htmlAtual,
+        alteracoes,
+        auditoria: auditarPreservacaoOmie(dbDescAtual, htmlAtual, blocosAlvoAlterados, obsGeralAlterada, "conservador (sem snapshot)", partesAlteradas)
+    };
 }
 
 // FUNÇÃO AUXILIAR: BUSCAR PEDIDO E CLIENTE NO OMIE
@@ -759,18 +894,25 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
 
                         await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, 'Omie')", [cardAlvo.id, msgHistorico]);
 
+                        const pres = resultadoMerge.auditoria.preservacao;
+                        const statusPreservacao = pres.formatacao_e_demais_itens_preservados
+                            ? `PRESERVADOS (${pres.demais_itens_preservados} itens, ${pres.checkboxes_marcados_depois} checks)`
+                            : `ALERTA (${pres.demais_itens_preservados} itens, checks ${pres.checkboxes_marcados_antes}->${pres.checkboxes_marcados_depois})`;
+
                         await logRastreioOmie(
                             "OMIE_ATUALIZADO",
-                            `Card #${cardCompleto.id} (#${numeroPedido}) atualizado via Omie | Coluna mantida: "${cardCompleto.coluna_nome || cardCompleto.coluna_id}" | Alterações: ${resultadoMerge.alteracoes.length > 0 ? resultadoMerge.alteracoes.join(', ') : (mudouPrazo ? 'Prazo' : 'Nenhuma')}`,
+                            `[OMIE] Card #${cardCompleto.id} (#${numeroPedido}) | Obs. alterada: ${mudouDescricao ? 'SIM' : 'NÃO'} (${resultadoMerge.alteracoes.length > 0 ? resultadoMerge.alteracoes.join('; ') : (mudouPrazo ? 'Apenas Prazo' : 'Nenhuma')}) | Formatação/Demais itens: ${statusPreservacao} | Coluna: "${cardCompleto.coluna_nome || cardCompleto.coluna_id}"`,
                             {
+                                origem_alteracao: "OMIE",
                                 pedido: numeroPedido,
                                 card_id: cardCompleto.id,
                                 titulo: cardCompleto.titulo,
                                 coluna_id: cardCompleto.coluna_id,
                                 coluna_nome: cardCompleto.coluna_nome,
                                 mudou_prazo: mudouPrazo,
-                                mudou_descricao: mudouDescricao,
-                                alteracoes: resultadoMerge.alteracoes
+                                prazo_antes: prazoBancoStr,
+                                prazo_depois: prazoFormatado,
+                                auditoria_observacao: resultadoMerge.auditoria
                             }
                         );
 
@@ -805,8 +947,15 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                     } else {
                         await logRastreioOmie(
                             "OMIE_SEM_MUDANCA",
-                            `Pedido #${numeroPedido} (Card #${cardAlvo.id} em "${cardAlvo.coluna_nome}") alterado no Omie sem mudança de prazo/itens`,
-                            { pedido: numeroPedido, card_id: cardAlvo.id, coluna_id: cardAlvo.coluna_id, coluna_nome: cardAlvo.coluna_nome }
+                            `[OMIE] Card #${cardAlvo.id} (#${numeroPedido}) | Obs. alterada: NÃO | Formatação/Demais itens: 100% PRESERVADOS | Coluna: "${cardAlvo.coluna_nome}"`,
+                            {
+                                origem_alteracao: "OMIE",
+                                pedido: numeroPedido,
+                                card_id: cardAlvo.id,
+                                coluna_id: cardAlvo.coluna_id,
+                                coluna_nome: cardAlvo.coluna_nome,
+                                auditoria_observacao: resultadoMerge.auditoria
+                            }
                         );
                     }
                 }

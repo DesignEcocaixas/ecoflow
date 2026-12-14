@@ -747,15 +747,27 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
             let cor = 'text-accent';
             let icone = 'fa-route';
 
-            if (sub.includes('MOVIDO') || sub.includes('TRANSFERIDO')) {
+            const alertaPreservacao =
+                payloadObj &&
+                payloadObj.auditoria_observacao &&
+                payloadObj.auditoria_observacao.preservacao &&
+                payloadObj.auditoria_observacao.preservacao.formatacao_e_demais_itens_preservados === false;
+
+            if (alertaPreservacao) {
+                cor = 'text-danger';
+                icone = 'fa-triangle-exclamation';
+            } else if (sub.includes('MOVIDO') || sub.includes('TRANSFERIDO')) {
                 cor = 'text-warning';
                 icone = 'fa-arrows-left-right';
             } else if (sub.includes('EXCLUIDO')) {
                 cor = 'text-danger';
                 icone = 'fa-trash';
-            } else if (sub.includes('ATUALIZADO')) {
+            } else if (sub.includes('OMIE_ATUALIZADO')) {
                 cor = 'text-info';
-                icone = 'fa-pen-to-square';
+                icone = 'fa-bolt';
+            } else if (sub.includes('ECOFLOW_ATUALIZADO') || sub.includes('ATUALIZADO')) {
+                cor = 'text-primary';
+                icone = 'fa-user-pen';
             } else if (sub.includes('IGNORADO') || sub.includes('SEM_MUDANCA')) {
                 cor = 'text-white-50';
                 icone = 'fa-circle-info';

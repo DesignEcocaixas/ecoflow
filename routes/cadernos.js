@@ -68,7 +68,222 @@ const {
     obterCidadeDasCoordenadas
 } = require("../services/mapsService");
 
+// =========================================================================
+// HELPER: EXTRAÇÃO E AGRUPAMENTO DE MODELOS DE CAIXAS (TOP 5 E RELATÓRIO)
+// =========================================================================
+function removerAcentosStr(str) {
+    return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function parseItemCaixaCaderno(rawStr, fallbackQtd = null) {
+    let texto = String(rawStr || '').trim();
+    if (!texto || texto === '-') return null;
+
+    let qtd = null;
+    const matchParen = texto.match(/\(\s*x?\s*(\d+)\s*x?\s*\)/i);
+    if (matchParen) {
+        qtd = parseInt(matchParen[1], 10);
+        texto = texto.replace(matchParen[0], ' ');
+    } else {
+        const matchFim = texto.match(/(?:^|\s)(?:x\s*(\d+)|(\d+)\s*x)\s*$/i);
+        if (matchFim) {
+            qtd = parseInt(matchFim[1] || matchFim[2], 10);
+            texto = texto.replace(matchFim[0], ' ');
+        }
+    }
+
+    if (qtd === null) {
+        qtd = (fallbackQtd !== null && fallbackQtd > 0) ? fallbackQtd : 1;
+    }
+    if (!qtd || qtd <= 0) return null;
+
+    const textoNorm = texto
+        .replace(/\b(PERSON|PERS)\./gi, '$1 ')
+        .replace(/\bCX\./gi, 'CX ');
+
+    const semAcento = removerAcentosStr(textoNorm).toUpperCase().replace(/[-–/|]+/g, ' ');
+
+    const isOffset = /(^|\s)(OFF\s*SET|OFFSET)(?=\s|$)/.test(semAcento);
+
+    let personalizacao = 'Não informado';
+    if (isOffset) {
+        personalizacao = 'Offset';
+    } else if (
+        /(^|\s)(PERSONALIZAD[AO]S?|PERSONALIZACAO|PERSON|PERS|IMPRESS[AO]S?)(?=\s|$)/.test(semAcento) ||
+        /\b\d+\s*COR(ES)?\b/.test(semAcento)
+    ) {
+        personalizacao = 'Personalizada';
+    } else if (/(^|\s)(LIS[AO]S?)(?=\s|$)/.test(semAcento)) {
+        personalizacao = 'Lisa';
+    }
+
+    let material = 'Não informado';
+    if (isOffset) {
+        material = 'Branca';
+    } else if (/(^|\s)(BRANC[AO]S?|BR)(?=\s|$)/.test(semAcento)) {
+        material = 'Branca';
+    } else if (/(^|\s)(PARD[AO]S?|KRAFT)(?=\s|$)/.test(semAcento)) {
+        material = 'Parda';
+    }
+
+    const tipoCaixa = /(^|\s)(SEPARAD[AO]S?)(?=\s|$)/.test(semAcento) ? 'Separada' : 'Conjugada';
+
+    const removerTermos = (t, grupo) => t.replace(new RegExp(`(^|\\s)(?:${grupo})(?=\\s|$)`, 'gi'), ' ');
+
+    let modelo = textoNorm.toUpperCase().replace(/[-–/|]+/g, ' ').replace(/\(\s*\)/g, ' ');
+    modelo = modelo.replace(/^(CX|CAIXAS?)\s+(DE\s+|PARA\s+)?/i, '');
+    modelo = removerTermos(modelo, 'CX|CAIXAS?');
+    modelo = removerTermos(modelo, 'OFF\\s*SET|OFFSET');
+    modelo = removerTermos(modelo, 'BRANC[AO]S?|BR|PARD[AO]S?|KRAFT');
+    modelo = removerTermos(modelo, 'PERSONALIZAD[AO]S?|PERSONALIZA[CÇ][AÃ]O|PERSON|PERS|LIS[AO]S?|IMPRESS[AO]S?');
+    modelo = removerTermos(modelo, 'SEPARAD[AO]S?|CONJUGAD[AO]S?');
+    modelo = modelo.replace(/\bCOM\s+\d+\s*COR(ES)?\b/gi, ' ');
+    modelo = modelo.replace(/\b\d+\s*COR(ES)?\b/gi, ' ');
+    modelo = modelo.replace(/\bOITAVAD[AO]S?\b/gi, 'OTV');
+    modelo = modelo.replace(/\bALCA\b/gi, 'ALÇA');
+
+    if (/\b(OTV|SMART|RETANGULAR|QUADRADA|BROTO|HEXAGONAL|AL[CÇ]A|MALETA|BOLO)\b/i.test(modelo)) {
+        modelo = modelo.replace(/\b(DE\s+)?PIZZAS?\b/gi, ' ');
+    }
+
+    modelo = modelo.replace(/\s+/g, ' ').trim();
+    if (!modelo) modelo = textoNorm.toUpperCase().replace(/\s+/g, ' ').trim() || 'OUTROS';
+
+    return {
+        modelo,
+        modeloChave: removerAcentosStr(modelo).toUpperCase(),
+        tipoCaixa,
+        material,
+        personalizacao,
+        qtd
+    };
+}
+
+async function obterPeriodosDisponiveisTop5() {
+    const baseWhere = `
+        i.itens_pedido IS NOT NULL
+        AND TRIM(i.itens_pedido) != ''
+        AND TRIM(i.itens_pedido) != '-'
+        AND c.data_criacao IS NOT NULL
+    `;
+
+    const [mesesRows] = await db.promise().query(`
+        SELECT DISTINCT DATE_FORMAT(c.data_criacao, '%Y-%m') AS ym
+        FROM caderno_entregas c
+        INNER JOIN caderno_entregas_itens i ON i.caderno_id = c.id
+        WHERE ${baseWhere}
+        ORDER BY ym DESC
+    `);
+
+    const [anosRows] = await db.promise().query(`
+        SELECT DISTINCT YEAR(c.data_criacao) AS ano
+        FROM caderno_entregas c
+        INNER JOIN caderno_entregas_itens i ON i.caderno_id = c.id
+        WHERE ${baseWhere}
+        ORDER BY ano DESC
+    `);
+
+    const nomesMeses = [
+        'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+    ];
+
+    const agora = new Date();
+    const anoAtual = String(agora.getFullYear());
+    const mesAtualYm = `${anoAtual}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+
+    const meses = mesesRows
+        .filter(r => r.ym && /^\d{4}-\d{2}$/.test(r.ym))
+        .map(r => {
+            const [ano, mesStr] = r.ym.split('-');
+            const mesIdx = parseInt(mesStr, 10) - 1;
+            const nomeMes = nomesMeses[mesIdx] || mesStr;
+            return { value: r.ym, label: `${nomeMes} / ${ano}` };
+        });
+
+    // Garante que o mês atual apareça no seletor mesmo antes da primeira entrega do mês
+    if (!meses.some(m => m.value === mesAtualYm)) {
+        const nomeMesAtual = nomesMeses[agora.getMonth()] || String(agora.getMonth() + 1).padStart(2, '0');
+        meses.push({ value: mesAtualYm, label: `${nomeMesAtual} / ${anoAtual}` });
+        meses.sort((a, b) => b.value.localeCompare(a.value));
+    }
+
+    const anos = anosRows
+        .filter(r => r.ano)
+        .map(r => {
+            const anoStr = String(r.ano);
+            return { value: anoStr, label: anoStr };
+        });
+
+    return { meses, anos, mesAtualYm, anoAtual };
+}
+
+async function obterTop5ModelosCadernos(opcoes = {}) {
+    const agora = new Date();
+    const mesAtualFallback = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`;
+    const { modo = 'mes', valor = '' } = opcoes;
+    const where = ["i.itens_pedido IS NOT NULL", "TRIM(i.itens_pedido) != ''", "TRIM(i.itens_pedido) != '-'"];
+    const params = [];
+
+    if (modo === 'ano' && /^\d{4}$/.test(String(valor))) {
+        where.push("YEAR(c.data_criacao) = ?");
+        params.push(parseInt(valor, 10));
+    } else {
+        const ymAlvo = /^\d{4}-\d{2}$/.test(String(valor)) ? String(valor) : mesAtualFallback;
+        where.push("DATE_FORMAT(c.data_criacao, '%Y-%m') = ?");
+        params.push(ymAlvo);
+    }
+
+    const [rows] = await db.promise().query(`
+        SELECT i.itens_pedido, i.quantidade
+        FROM caderno_entregas_itens i
+        INNER JOIN caderno_entregas c ON c.id = i.caderno_id
+        WHERE ${where.join(" AND ")}
+    `, params);
+
+    const mapa = new Map();
+    let totalGeral = 0;
+
+    rows.forEach(row => {
+        const partes = String(row.itens_pedido)
+            .split(/\s*(?:,(?!\d)|;|\r?\n|\|)\s*/)
+            .map(p => p.trim())
+            .filter(Boolean);
+
+        const matchQtdLinha = String(row.quantidade || '').match(/\d+/);
+        const qtdLinha = matchQtdLinha ? parseInt(matchQtdLinha[0], 10) : null;
+
+        partes.forEach(parte => {
+            const parsed = parseItemCaixaCaderno(parte, partes.length === 1 ? qtdLinha : null);
+            if (!parsed) return;
+
+            const chave = `${parsed.modeloChave}|${parsed.tipoCaixa}|${parsed.material}`;
+            if (!mapa.has(chave)) {
+                mapa.set(chave, {
+                    modelo: parsed.modelo,
+                    tipo: parsed.tipoCaixa,
+                    material: parsed.material,
+                    quantidade: 0
+                });
+            }
+            mapa.get(chave).quantidade += parsed.qtd;
+            totalGeral += parsed.qtd;
+        });
+    });
+
+    const ordenados = Array.from(mapa.values()).sort((a, b) => {
+        if (b.quantidade !== a.quantidade) return b.quantidade - a.quantidade;
+        return a.modelo.localeCompare(b.modelo, 'pt-BR');
+    });
+
+    return {
+        itens: ordenados.slice(0, 5),
+        totalGeral
+    };
+}
+
 //------------------------------------------------------------------------------ROTAS PARA CADERNOS------------------------------------------------------------------------------
+
 //LISTAR CADERNOS
 router.get("/caderno-entregas", async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
@@ -123,6 +338,32 @@ router.get("/caderno-entregas", async (req, res) => {
 
         const [colaboradores] = await db.promise().query("SELECT id, nome, tipo_usuario, foto FROM usuarios WHERE tipo_usuario IN ('motorista', 'motorista_avulso', 'ajudante', 'diarista', 'logistica') ORDER BY nome ASC");
 
+        const periodosTop5 = await obterPeriodosDisponiveisTop5();
+        const top5ModoReq = req.query.top5_modo === 'ano' ? 'ano' : 'mes';
+        let top5ValorReq = req.query.top5_valor || '';
+
+        if (top5ModoReq === 'ano') {
+            if (!top5ValorReq) {
+                const temAnoAtual = periodosTop5.anos.some(a => a.value === periodosTop5.anoAtual);
+                top5ValorReq = temAnoAtual ? periodosTop5.anoAtual : (periodosTop5.anos[0]?.value || periodosTop5.anoAtual);
+            }
+        } else if (!top5ValorReq) {
+            top5ValorReq = periodosTop5.mesAtualYm;
+        }
+
+        const top5Resultado = await obterTop5ModelosCadernos({
+            modo: top5ModoReq,
+            valor: top5ValorReq
+        });
+
+        const top5Caixas = {
+            ...top5Resultado,
+            modo: top5ModoReq,
+            valor: top5ValorReq,
+            meses: periodosTop5.meses,
+            anos: periodosTop5.anos
+        };
+
         res.send(require('../views/cadernoEntregasView')(
             req,
             cadernos,
@@ -131,11 +372,34 @@ router.get("/caderno-entregas", async (req, res) => {
             { page, totalPages, total },
             { data_inicio, data_fim },
             itensCatalogo,
-            colaboradores
+            colaboradores,
+            top5Caixas
         ));
     } catch (error) {
         console.error("Erro no Caderno de Entregas:", error);
         res.status(500).send("Erro interno ao carregar cadernos.");
+    }
+});
+
+// ROTA JSON: ATUALIZAR TOP 5 MODELOS DE CAIXAS POR MÊS / ANO
+router.get("/caderno-entregas/top5-caixas", async (req, res) => {
+    if (!req.session.user) return res.status(401).json({ success: false, message: "Não autorizado." });
+
+    try {
+        const agora = new Date();
+        const modo = req.query.modo === 'ano' ? 'ano' : 'mes';
+        const valor = req.query.valor || (
+            modo === 'ano'
+                ? String(agora.getFullYear())
+                : `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`
+        );
+
+        const resultado = await obterTop5ModelosCadernos({ modo, valor });
+
+        res.json({ success: true, ...resultado, modo, valor });
+    } catch (error) {
+        console.error("[ERRO TOP 5 CAIXAS]:", error);
+        res.status(500).json({ success: false, message: "Erro ao carregar Top 5." });
     }
 });
 

@@ -2,7 +2,7 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
-function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistorico = [], paginacao = {}, filtros = {}, catalogoItens = [], colaboradores = []) {
+function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistorico = [], paginacao = {}, filtros = {}, catalogoItens = [], colaboradores = [], top5Caixas = { itens: [], totalGeral: 0 }) {
   const usuarioObj = (req && req.session) ? req.session.user : req;
   const termosHTML = termosComponent(usuarioObj);
   const user = usuarioObj || { nome: "Usuário", tipo_usuario: "admin" };
@@ -680,45 +680,199 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
         </div>
       </div>
 
-      <div class="bg-custom-darker p-3 rounded-3 shadow-sm border-custom mb-3 d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3">
-    <h6 class="fw-bold text-white mb-0 text-nowrap" style="font-size: 0.85rem;"><i class="fa-solid fa-list-ul text-accent me-2"></i> Rotas Registradas</h6>
-         
-    <div class="d-flex align-items-center flex-wrap flex-md-nowrap gap-3 justify-content-xl-end">
-        <form id="formFiltroCaderno" class="d-flex align-items-center mb-0" method="GET" action="/caderno-entregas" onsubmit="prepararBuscaSimples(event, this, 'Filtros Aplicados!')">
-            <div class="input-group input-group-sm shadow-sm" style="flex-wrap: nowrap; width: auto;" id="tour-filtro">
-                <span class="input-group-text border-custom"><i class="fa-regular fa-calendar"></i></span>
-                <input type="date" name="data_inicio" class="form-control" value="${filtros.data_inicio || ''}" title="Data Inicial" style="max-width: 130px;">
-                <span class="input-group-text border-custom">até</span>
-                <input type="date" name="data_fim" class="form-control" value="${filtros.data_fim || ''}" title="Data Final" style="max-width: 130px;">
-                <button type="submit" class="btn btn-primary px-3" title="Filtrar Período"><i class="fa-solid fa-filter"></i></button>
-                <button type="button" class="btn btn-outline-secondary border-custom px-2 text-danger bg-custom-darker" onclick="limparFiltrosCaderno()" title="Limpar Filtro"><i class="fa-solid fa-eraser"></i></button>
-            </div>
-        </form>
+      <!-- GRÁFICO / TABELA: TOP 5 MODELOS DE CAIXAS -->
+      <!-- PAINEL SUPERIOR: TOP 5 MODELOS (ESQUERDA) + ROTAS REGISTRADAS (DIREITA) -->
+      <div class="row g-3 mb-3 align-items-stretch">
+        <div class="col-12 col-xl-7 col-xxl-8">
+          ${(() => {
+            const listaTop5 = (top5Caixas && Array.isArray(top5Caixas.itens)) ? top5Caixas.itens : [];
+            const totalGeralTop5 = (top5Caixas && top5Caixas.totalGeral) ? top5Caixas.totalGeral : 0;
+            const mesesDisp = (top5Caixas && Array.isArray(top5Caixas.meses)) ? top5Caixas.meses : [];
+            const anosDisp = (top5Caixas && Array.isArray(top5Caixas.anos)) ? top5Caixas.anos : [];
+            const modoAtual = (top5Caixas && top5Caixas.modo === 'ano') ? 'ano' : 'mes';
+            const valorAtual = (top5Caixas && top5Caixas.valor) ? String(top5Caixas.valor) : '';
+            const maxQtdTop5 = listaTop5.length > 0 ? Math.max(...listaTop5.map(i => i.quantidade)) : 1;
 
-        <div class="d-none d-md-block m-0 border-custom"></div>
+            const listaSelectAtual = modoAtual === 'ano' ? anosDisp : mesesDisp;
+            const itemSelectAtual = listaSelectAtual.find(x => x.value === valorAtual) || listaSelectAtual[0];
 
-        <div class="d-flex align-items-center gap-3 flex-nowrap">
-            
-            <div class="d-flex align-items-center" id="tour-whatsapp">
-                <div class="form-check form-switch bg-custom-darker border-custom py-1 px-3 rounded-pill d-flex align-items-center gap-2 m-0 shadow-sm" style="height: 31px;">
-                    <input class="form-check-input text-accent border-secondary" type="checkbox" id="switchWhatsappClientes" style="cursor: pointer; width: 2em; height: 1em; margin-top: 0;" ${req && req.session && (req.session.whatsappAtivo === true || req.session.whatsappAtivo === 'true') ? 'checked' : ''} onchange="window.alternarStatusWhatsapp(this.checked)">
-                    <label class="form-check-label text-white fw-bold" for="switchWhatsappClientes" style="font-size: 0.68rem; cursor: pointer; white-space: nowrap;">
-                        <i class="fa-brands fa-whatsapp text-success me-1 fs-6 align-middle"></i> Avisos WhatsApp
-                    </label>
+            const labelPeriodoAtual = modoAtual === 'ano'
+              ? (itemSelectAtual ? `Ano ${itemSelectAtual.label}` : 'Por Ano')
+              : (itemSelectAtual ? itemSelectAtual.label : 'Mês Atual');
+
+            const optionsPeriodoHtml = listaSelectAtual.length > 0
+              ? listaSelectAtual.map(opt => `<option value="${opt.value}" ${opt.value === valorAtual ? 'selected' : ''}>${opt.label}</option>`).join('')
+              : `<option value="">Nenhum registro</option>`;
+
+            const badgeMaterial = (mat) => {
+              if (mat === 'Branca') return '<span class="badge fw-semibold" style="background-color: rgba(255, 255, 255, 0.14); color: #f8f9fa; border: 1px solid rgba(255, 255, 255, 0.32); font-size: 0.68rem;">Branca</span>';
+              if (mat === 'Parda') return '<span class="badge fw-semibold" style="background-color: rgba(210, 155, 95, 0.18); color: #e2b279; border: 1px solid rgba(210, 155, 95, 0.35); font-size: 0.68rem;">Parda</span>';
+              return '<span class="badge bg-custom-dark border-custom text-muted" style="font-size: 0.68rem;">Não informado</span>';
+            };
+
+            const badgeTipo = (tipo) => {
+              if (tipo === 'Separada') return '<span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-50" style="font-size: 0.68rem;">Separada</span>';
+              return '<span class="badge bg-success bg-opacity-10 text-accent border border-success border-opacity-50" style="font-size: 0.68rem;">Conjugada</span>';
+            };
+
+            const linhasTop5Html = listaTop5.map((item, idx) => {
+              const pctBarra = Math.max(6, Math.round((item.quantidade / maxQtdTop5) * 100));
+              const pctTotal = totalGeralTop5 > 0 ? ((item.quantidade / totalGeralTop5) * 100).toFixed(1).replace('.', ',') : '0,0';
+              const qtdFmt = Number(item.quantidade || 0).toLocaleString('pt-BR');
+              const corBarra = idx === 0 ? '#08c068' : (idx === 1 ? '#0ea572' : (idx === 2 ? '#158a6d' : 'rgba(8, 192, 104, 0.55)'));
+              const badgePos = idx === 0
+                ? '<span class="badge text-dark fw-bold" style="background-color: #08c068; font-size: 0.68rem; min-width: 28px;">1º</span>'
+                : `<span class="badge bg-custom-dark border-custom text-white-50 fw-bold" style="font-size: 0.68rem; min-width: 28px;">${idx + 1}º</span>`;
+              const modeloTitle = String(item.modelo || '').replace(/"/g, '&quot;');
+
+              return `
+                <tr class="align-middle">
+                  <td class="py-2 px-2 text-center" style="width: 44px;">${badgePos}</td>
+                  <td class="py-2 px-2" style="overflow: hidden;">
+                    <div class="d-flex justify-content-between align-items-center mb-1 gap-2" style="min-width: 0;">
+                      <span class="fw-bold text-white text-truncate" style="font-size: 0.8rem;" title="${modeloTitle}">${item.modelo}</span>
+                      <span class="text-muted flex-shrink-0" style="font-size: 0.68rem;">${pctTotal}%</span>
+                    </div>
+                    <div class="progress bg-custom-dark w-100" style="height: 6px; border-radius: 99px; overflow: hidden;">
+                      <div class="progress-bar" role="progressbar" style="width: ${pctBarra}%; background-color: ${corBarra}; border-radius: 99px;"></div>
+                    </div>
+                  </td>
+                  <td class="py-2 px-2 text-center text-nowrap">${badgeTipo(item.tipo)}</td>
+                  <td class="py-2 px-2 text-center text-nowrap">${badgeMaterial(item.material)}</td>
+                  <td class="py-2 px-2 text-end text-nowrap">
+                    <strong class="text-accent" style="font-size: 0.82rem;">${qtdFmt}</strong>
+                    <span class="text-muted" style="font-size: 0.68rem;"> un.</span>
+                  </td>
+                </tr>
+              `;
+            }).join('');
+
+            const mesesJsonAttr = JSON.stringify(mesesDisp).replace(/"/g, '&quot;');
+            const anosJsonAttr = JSON.stringify(anosDisp).replace(/"/g, '&quot;');
+
+            return `
+            <div class="bg-custom-darker p-3 rounded-3 shadow-sm border-custom position-relative h-100 d-flex flex-column" id="containerTop5Caixas" data-modo="${modoAtual}" data-meses="${mesesJsonAttr}" data-anos="${anosJsonAttr}">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 pb-2 border-bottom border-custom" id="tour-top5-caixas">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <h6 class="fw-bold text-white mb-0" style="font-size: 0.85rem;">
+                    <i class="fa-solid fa-chart-column text-accent me-2"></i> Top 5 Modelos
+                  </h6>
+                  <span class="badge bg-custom-dark border-custom text-white-50" id="badgePeriodoTop5" style="font-size: 0.65rem;">
+                    ${labelPeriodoAtual}
+                  </span>
                 </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <span class="text-muted" id="resumoTotalTop5" style="font-size: 0.72rem; ${totalGeralTop5 > 0 ? '' : 'display: none;'}">
+                    Total: <strong class="text-white">${Number(totalGeralTop5).toLocaleString('pt-BR')}</strong> un.
+                  </span>
+
+                  <div class="btn-group btn-group-sm shadow-sm" role="group" aria-label="Alternar agrupamento Top 5">
+                    <button type="button" id="btnTop5Mes" class="btn btn-sm ${modoAtual === 'mes' ? 'btn-primary fw-bold text-dark' : 'btn-outline-secondary border-custom text-white'}" style="font-size: 0.7rem;" onclick="alternarModoTop5('mes')">Por Mês</button>
+                    <button type="button" id="btnTop5Ano" class="btn btn-sm ${modoAtual === 'ano' ? 'btn-primary fw-bold text-dark' : 'btn-outline-secondary border-custom text-white'}" style="font-size: 0.7rem;" onclick="alternarModoTop5('ano')">Por Ano</button>
+                  </div>
+
+                  <select id="selectPeriodoTop5" class="form-select form-select-sm bg-custom-dark border-custom text-white shadow-sm" style="width: auto; min-width: 140px; font-size: 0.72rem;" onchange="carregarTop5Caixas(document.getElementById('containerTop5Caixas').dataset.modo, this.value)">
+                    ${optionsPeriodoHtml}
+                  </select>
+                </div>
+              </div>
+
+              <div id="conteudoTop5Caixas" class="flex-grow-1 d-flex flex-column justify-content-center">
+                ${listaTop5.length > 0 ? `
+                <div class="table-responsive">
+                  <table class="table table-sm align-middle mb-0" style="font-size: 0.8rem; table-layout: fixed; width: 100%; min-width: 500px;">
+                    <thead>
+                      <tr>
+                        <th class="py-1 px-2 text-center" style="width: 44px;">#</th>
+                        <th class="py-1 px-2">Modelo da Caixa</th>
+                        <th class="py-1 px-2 text-center" style="width: 98px;">Tipo</th>
+                        <th class="py-1 px-2 text-center" style="width: 92px;">Material</th>
+                        <th class="py-1 px-2 text-end" style="width: 98px;">Quantidade</th>
+                      </tr>
+                    </thead>
+                    <tbody class="border-top-0">
+                      ${linhasTop5Html}
+                    </tbody>
+                  </table>
+                </div>
+                ` : `
+                <div class="text-center text-muted py-4" style="font-size: 0.78rem;">
+                  <i class="fa-solid fa-box-open opacity-50 me-1"></i> Nenhum item de caixa registrado para exibir o Top 5 neste período.
+                </div>
+                `}
+              </div>
+            </div>
+            `;
+          })()}
+        </div>
+
+        <div class="col-12 col-xl-5 col-xxl-4">
+          <div class="bg-custom-darker p-3 rounded-3 shadow-sm border-custom h-100 d-flex flex-column justify-content-between gap-3">
+            <div>
+              <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom border-custom">
+                <h6 class="fw-bold text-white mb-0 text-nowrap" style="font-size: 0.85rem;">
+                  <i class="fa-solid fa-list-ul text-accent me-2"></i> Rotas Registradas
+                </h6>
+                <span class="badge bg-custom-dark border-custom text-white-50" style="font-size: 0.65rem;">
+                  ${paginacao.total || 0} registro(s)
+                </span>
+              </div>
+
+              <form id="formFiltroCaderno" method="GET" action="/caderno-entregas" onsubmit="prepararBuscaSimples(event, this, 'Filtros Aplicados!')">
+                <div id="tour-filtro">
+                  <label class="form-label text-muted fw-bold mb-2 d-block" style="font-size: 0.7rem;">
+                    <i class="fa-regular fa-calendar text-accent me-1"></i> FILTRAR POR PERÍODO
+                  </label>
+                  <div class="row g-2">
+                    <div class="col-6">
+                      <label class="text-muted mb-1 d-block" style="font-size: 0.68rem;">De:</label>
+                      <input type="date" name="data_inicio" class="form-control form-control-sm shadow-sm" value="${filtros.data_inicio || ''}" title="Data Inicial">
+                    </div>
+                    <div class="col-6">
+                      <label class="text-muted mb-1 d-block" style="font-size: 0.68rem;">Até:</label>
+                      <input type="date" name="data_fim" class="form-control form-control-sm shadow-sm" value="${filtros.data_fim || ''}" title="Data Final">
+                    </div>
+                  </div>
+                  <div class="d-flex gap-2 mt-2">
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold flex-grow-1 shadow-sm" title="Filtrar Período">
+                      <i class="fa-solid fa-filter me-1"></i> Filtrar
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary border-custom px-3 text-danger bg-custom-dark shadow-sm" onclick="limparFiltrosCaderno()" title="Limpar Filtro">
+                      <i class="fa-solid fa-eraser"></i>
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div class="mt-3 pt-3 border-top border-custom" id="tour-whatsapp">
+                <div class="bg-custom-dark border border-custom rounded-2 py-2 px-3 d-flex align-items-center justify-content-between gap-2 shadow-sm">
+                  <label class="form-check-label text-white fw-bold mb-0 d-flex align-items-center" for="switchWhatsappClientes" style="font-size: 0.74rem; cursor: pointer;">
+                    <i class="fa-brands fa-whatsapp text-success me-2 fs-6"></i> Avisos WhatsApp
+                  </label>
+                  <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                    <input class="form-check-input text-accent border-secondary m-0" type="checkbox" id="switchWhatsappClientes" style="cursor: pointer; width: 2.2em; height: 1.15em;" ${req && req.session && (req.session.whatsappAtivo === true || req.session.whatsappAtivo === 'true') ? 'checked' : ''} onchange="window.alternarStatusWhatsapp(this.checked)">
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <!-- BOTÃO ABRIR MODAL DE EXPORTAÇÃO -->
-            <button class="btn btn-sm btn-outline-success shadow-sm fw-bold text-nowrap" data-bs-toggle="modal" data-bs-target="#modalRelatorioCadernos" id="tour-relatorio">
-                <i class="fa-solid fa-file-excel"></i> <span class="d-none d-md-inline ms-1">Relatório</span>
-            </button>
-            
-            <button class="btn btn-sm btn-success shadow-sm fw-bold text-nowrap" data-bs-toggle="modal" data-bs-target="#novoCadernoModal" id="tour-novo">
-                <i class="fa-solid fa-plus"></i> <span class="d-none d-sm-inline ms-1">Novo</span>
-            </button>
+            <div class="pt-3 border-top border-custom">
+              <div class="row g-2">
+                <div class="col-6">
+                  <button class="btn btn-sm btn-outline-success w-100 shadow-sm fw-bold text-nowrap" data-bs-toggle="modal" data-bs-target="#modalRelatorioCadernos" id="tour-relatorio">
+                    <i class="fa-solid fa-file-excel me-1"></i> Relatório
+                  </button>
+                </div>
+                <div class="col-6">
+                  <button class="btn btn-sm btn-success w-100 shadow-sm fw-bold text-nowrap" data-bs-toggle="modal" data-bs-target="#novoCadernoModal" id="tour-novo">
+                    <i class="fa-solid fa-plus me-1"></i> Novo Caderno
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-    </div>
-</div>
+      </div>
 
       <span id="resumoRegistrosText" class="text-muted d-block w-100 text-end" style="font-size: 0.75rem; margin-bottom: 0.5rem;">Exibindo página ${page} de ${totalPages}</span>
 
@@ -1087,6 +1241,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
 
           const steps = [
               { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Aceda aos outros módulos do sistema.', placement: 'bottom' },
+              { id: 'tour-top5-caixas', title: 'Top 5 Modelos de Caixas', content: 'Acompanhe os 5 modelos mais entregues com Tipo, Material e Quantidade conforme o período filtrado.', placement: 'bottom' },
               { id: 'tour-filtro', title: 'Pesquisa por Data', content: 'Encontre cadernos de entrega criados num período específico.', placement: 'bottom' },
               { id: 'tour-whatsapp', title: 'Automação de WhatsApp', content: 'Ative esta opção se desejar disparar mensagens automáticas para os clientes quando a rota iniciar.', placement: 'bottom' },
               { id: 'tour-relatorio', title: 'Exportar para Excel', content: 'Faça o download de todas as rotas visíveis no formato Excel.', placement: 'bottom' },
@@ -1158,6 +1313,184 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
       };
 
      // ==========================================
+      // ALTERNAR TOP 5 MODELOS (POR MÊS / POR ANO)
+      // ==========================================
+      function atualizarEstiloBotoesTop5(modo) {
+          const mapaBotoes = { mes: 'btnTop5Mes', ano: 'btnTop5Ano' };
+          Object.entries(mapaBotoes).forEach(([chave, id]) => {
+              const btn = document.getElementById(id);
+              if (!btn) return;
+              if (chave === modo) {
+                  btn.className = 'btn btn-sm btn-primary fw-bold text-dark';
+              } else {
+                  btn.className = 'btn btn-sm btn-outline-secondary border-custom text-white';
+              }
+          });
+      }
+
+      function alternarModoTop5(novoModo) {
+          const container = document.getElementById('containerTop5Caixas');
+          const selectEl = document.getElementById('selectPeriodoTop5');
+          if (!container || !selectEl) return;
+
+          const modoFinal = novoModo === 'ano' ? 'ano' : 'mes';
+          container.dataset.modo = modoFinal;
+          atualizarEstiloBotoesTop5(modoFinal);
+
+          let lista = [];
+          try {
+              lista = JSON.parse(modoFinal === 'mes' ? (container.dataset.meses || '[]') : (container.dataset.anos || '[]'));
+          } catch (e) {
+              lista = [];
+          }
+
+          if (lista.length > 0) {
+              const agora = new Date();
+              const alvoAtual = modoFinal === 'ano'
+                  ? String(agora.getFullYear())
+                  : \`\${agora.getFullYear()}-\${String(agora.getMonth() + 1).padStart(2, '0')}\`;
+              const valorInicial = lista.some(item => item.value === alvoAtual) ? alvoAtual : lista[0].value;
+
+              selectEl.innerHTML = lista.map(item =>
+                  \`<option value="\${item.value}" \${item.value === valorInicial ? 'selected' : ''}>\${item.label}</option>\`
+              ).join('');
+              carregarTop5Caixas(modoFinal, valorInicial);
+          } else {
+              selectEl.innerHTML = '<option value="">Nenhum registro</option>';
+              carregarTop5Caixas(modoFinal, '');
+          }
+      }
+
+      async function carregarTop5Caixas(modo, valor) {
+          const container = document.getElementById('containerTop5Caixas');
+          const conteudoEl = document.getElementById('conteudoTop5Caixas');
+          const badgePeriodoEl = document.getElementById('badgePeriodoTop5');
+          const resumoTotalEl = document.getElementById('resumoTotalTop5');
+          const selectEl = document.getElementById('selectPeriodoTop5');
+          if (!container || !conteudoEl) return;
+
+          const modoFinal = modo === 'ano' ? 'ano' : 'mes';
+          mostrarSpinnerLocal('containerTop5Caixas', '');
+
+          try {
+              const params = new URLSearchParams();
+              params.append('modo', modoFinal);
+              if (valor) params.append('valor', valor);
+
+              const resp = await fetch('/caderno-entregas/top5-caixas?' + params.toString());
+              const data = await resp.json();
+
+              if (!resp.ok || !data.success) {
+                  mostrarToast('erro', 'Erro', data.message || 'Falha ao carregar Top 5.');
+                  return;
+              }
+
+              const listaTop5 = Array.isArray(data.itens) ? data.itens : [];
+              const totalGeral = data.totalGeral || 0;
+              const maxQtd = listaTop5.length > 0 ? Math.max(...listaTop5.map(i => i.quantidade)) : 1;
+
+              if (badgePeriodoEl) {
+                  const optTexto = selectEl?.options[selectEl.selectedIndex]?.text || valor || '';
+                  if (modoFinal === 'ano') {
+                      badgePeriodoEl.innerText = optTexto && optTexto !== 'Nenhum registro' ? \`Ano \${optTexto}\` : 'Por Ano';
+                  } else {
+                      badgePeriodoEl.innerText = optTexto || 'Mês Atual';
+                  }
+              }
+
+              if (resumoTotalEl) {
+                  if (totalGeral > 0) {
+                      resumoTotalEl.innerHTML = \`Total: <strong class="text-white">\${Number(totalGeral).toLocaleString('pt-BR')}</strong> un.\`;
+                      resumoTotalEl.style.display = 'inline';
+                  } else {
+                      resumoTotalEl.style.display = 'none';
+                  }
+              }
+
+              const renderBadgeMaterial = (mat) => {
+                  if (mat === 'Branca') return '<span class="badge fw-semibold" style="background-color: rgba(255, 255, 255, 0.14); color: #f8f9fa; border: 1px solid rgba(255, 255, 255, 0.32); font-size: 0.68rem;">Branca</span>';
+                  if (mat === 'Parda') return '<span class="badge fw-semibold" style="background-color: rgba(210, 155, 95, 0.18); color: #e2b279; border: 1px solid rgba(210, 155, 95, 0.35); font-size: 0.68rem;">Parda</span>';
+                  return '<span class="badge bg-custom-dark border-custom text-muted" style="font-size: 0.68rem;">Não informado</span>';
+              };
+
+              const renderBadgeTipo = (tipo) => {
+                  if (tipo === 'Separada') return '<span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-50" style="font-size: 0.68rem;">Separada</span>';
+                  return '<span class="badge bg-success bg-opacity-10 text-accent border border-success border-opacity-50" style="font-size: 0.68rem;">Conjugada</span>';
+              };
+
+              if (listaTop5.length > 0) {
+                  const linhasHtml = listaTop5.map((item, idx) => {
+                      const pctBarra = Math.max(6, Math.round((item.quantidade / maxQtd) * 100));
+                      const pctTotal = totalGeral > 0 ? ((item.quantidade / totalGeral) * 100).toFixed(1).replace('.', ',') : '0,0';
+                      const qtdFmt = Number(item.quantidade || 0).toLocaleString('pt-BR');
+                      const corBarra = idx === 0 ? '#08c068' : (idx === 1 ? '#0ea572' : (idx === 2 ? '#158a6d' : 'rgba(8, 192, 104, 0.55)'));
+                      const badgePos = idx === 0
+                          ? '<span class="badge text-dark fw-bold" style="background-color: #08c068; font-size: 0.68rem; min-width: 28px;">1º</span>'
+                          : \`<span class="badge bg-custom-dark border-custom text-white-50 fw-bold" style="font-size: 0.68rem; min-width: 28px;">\${idx + 1}º</span>\`;
+
+                      const modeloTitle = String(item.modelo || '').replace(/"/g, '&quot;');
+                      return \`
+                        <tr class="align-middle">
+                          <td class="py-2 px-2 text-center" style="width: 44px;">\${badgePos}</td>
+                          <td class="py-2 px-2" style="overflow: hidden;">
+                            <div class="d-flex justify-content-between align-items-center mb-1 gap-2" style="min-width: 0;">
+                              <span class="fw-bold text-white text-truncate" style="font-size: 0.8rem;" title="\${modeloTitle}">\${item.modelo}</span>
+                              <span class="text-muted flex-shrink-0" style="font-size: 0.68rem;">\${pctTotal}%</span>
+                            </div>
+                            <div class="progress bg-custom-dark w-100" style="height: 6px; border-radius: 99px; overflow: hidden;">
+                              <div class="progress-bar" role="progressbar" style="width: \${pctBarra}%; background-color: \${corBarra}; border-radius: 99px;"></div>
+                            </div>
+                          </td>
+                          <td class="py-2 px-2 text-center text-nowrap">\${renderBadgeTipo(item.tipo)}</td>
+                          <td class="py-2 px-2 text-center text-nowrap">\${renderBadgeMaterial(item.material)}</td>
+                          <td class="py-2 px-2 text-end text-nowrap">
+                            <strong class="text-accent" style="font-size: 0.82rem;">\${qtdFmt}</strong>
+                            <span class="text-muted" style="font-size: 0.68rem;"> un.</span>
+                          </td>
+                        </tr>
+                      \`;
+                  }).join('');
+
+                  conteudoEl.innerHTML = \`
+                    <div class="table-responsive">
+                      <table class="table table-sm align-middle mb-0" style="font-size: 0.8rem; table-layout: fixed; width: 100%; min-width: 500px;">
+                        <thead>
+                          <tr>
+                            <th class="py-1 px-2 text-center" style="width: 44px;">#</th>
+                            <th class="py-1 px-2">Modelo da Caixa</th>
+                            <th class="py-1 px-2 text-center" style="width: 98px;">Tipo</th>
+                            <th class="py-1 px-2 text-center" style="width: 92px;">Material</th>
+                            <th class="py-1 px-2 text-end" style="width: 98px;">Quantidade</th>
+                          </tr>
+                        </thead>
+                        <tbody class="border-top-0">
+                          \${linhasHtml}
+                        </tbody>
+                      </table>
+                    </div>
+                  \`;
+              } else {
+                  conteudoEl.innerHTML = \`
+                    <div class="text-center text-muted py-3" style="font-size: 0.78rem;">
+                      <i class="fa-solid fa-box-open opacity-50 me-1"></i> Nenhum item de caixa registrado para exibir o Top 5 neste período.
+                    </div>
+                  \`;
+              }
+
+              const urlAtual = new URL(window.location.href);
+              urlAtual.searchParams.set('top5_modo', modoFinal);
+              if (valor) urlAtual.searchParams.set('top5_valor', valor);
+              else urlAtual.searchParams.delete('top5_valor');
+              window.history.replaceState({}, '', urlAtual.toString());
+          } catch (err) {
+              console.error('Erro ao alternar Top 5:', err);
+              mostrarToast('erro', 'Falha de Conexão', 'Não foi possível atualizar o Top 5.');
+          } finally {
+              ocultarSpinnerLocal('containerTop5Caixas');
+          }
+      }
+
+      // ==========================================
       // LÓGICA DE EXPORTAÇÃO EXCEL
       // ==========================================
       function alternarTipoRelatorioCaderno(tipo) {
@@ -1401,6 +1734,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
       }
 
       function mostrarSkeletonGlobais() {
+          mostrarSpinnerLocal('containerTop5Caixas', '');
           mostrarSpinnerLocal('tabelaContainer', 'Atualizando Rotas...');
           
           const modalEdicaoAberto = document.querySelector('.modal.show .modal-body[id^="modalNovoBody"]');
@@ -1410,6 +1744,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
       }
 
       function ocultarSkeletonGlobais() {
+          ocultarSpinnerLocal('containerTop5Caixas');
           ocultarSpinnerLocal('tabelaContainer');
           
           document.querySelectorAll('.modal-body[id^="modalNovoBody"]').forEach(el => {

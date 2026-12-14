@@ -776,7 +776,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                 <label class="btn btn-sm btn-outline-success fw-bold" for="radioRelRotas"><i class="fa-solid fa-route me-1"></i> Rotas (Geral)</label>
 
                 <input type="radio" class="btn-check" name="tipoRelatorioCaderno" id="radioRelRanking" value="ranking" onchange="alternarTipoRelatorioCaderno('ranking')">
-                <label class="btn btn-sm btn-outline-success fw-bold" for="radioRelRanking"><i class="fa-solid fa-trophy me-1"></i> Ranking de Caixas</label>
+                <label class="btn btn-sm btn-outline-success fw-bold" for="radioRelRanking"><i class="fa-solid fa-trophy me-1"></i> Modelos por vendas</label>
               </div>
             </div>
 
@@ -795,7 +795,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
             </div>
 
             <div id="secRelatorioRanking" class="mb-4 pt-2" style="display: none;">
-              <label class="form-label text-white fw-bold mb-2"><i class="fa-solid fa-filter text-accent me-1"></i> Filtros Opcionais do Ranking</label>
+              <label class="form-label text-white fw-bold mb-2"><i class="fa-solid fa-filter text-accent me-1"></i> Filtros Opcionais</label>
               <div class="row g-2 mb-3">
                 <div class="col-12 col-sm-4">
                   <label class="form-label text-white-50 small mb-1" for="rankingFiltroTipoCaixa">Tipo:</label>
@@ -825,11 +825,11 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
               </div>
               <div class="p-2 rounded bg-custom-darker border border-custom text-white-50" style="font-size: 0.72rem; line-height: 1.45;">
                 <i class="fa-solid fa-circle-info text-accent me-1"></i>
-                Gera o ranking extraído dos itens entregues no período com <strong class="text-white">Modelo da Caixa</strong>, <strong class="text-white">Tipo (Conjugada/Separada)</strong>, <strong class="text-white">Material</strong>, <strong class="text-white">Personalização (Personalizada/Offset/Lisa)</strong>, <strong class="text-white">Quantidade</strong> e aba de resumo consolidado.
+                Gera o relatório de modelos por venda extraído dos itens entregues no período com <strong class="text-white">Modelo da Caixa</strong>, <strong class="text-white">Tipo (Conjugada/Separada)</strong>, <strong class="text-white">Material</strong>, <strong class="text-white">Personalização (Personalizada/Offset/Lisa)</strong>, <strong class="text-white">Quantidade</strong> e aba de resumo consolidado.
               </div>
             </div>
 
-            <button type="button" onclick="baixarRelatorioCadernos()" class="btn btn-sm btn-success w-100 fw-bold shadow-sm"><i class="fa-solid fa-download me-1"></i> Gerar Planilha</button>
+            <button type="button" onclick="baixarRelatorioCadernos()" class="btn btn-sm btn-success w-100 fw-bold shadow-sm"><i class="fa-solid fa-download me-1"></i> Gerar</button>
           </div>
         </div>
       </div>

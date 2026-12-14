@@ -416,10 +416,18 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
 
                         <div class="col-lg-7 d-flex flex-column border-start border-custom ps-4">
 
-                            <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                                 <label class="form-label text-muted fw-bold mb-0" style="font-size:0.75rem;">
-                                    Console
+                                    Console (Webhooks & Rastreio de Cards)
                                 </label>
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <input type="text" id="buscaConsoleLogs" class="form-control form-control-sm bg-custom-darker border-custom text-white" placeholder="Filtrar pedido ou #card..." style="width: 170px; font-size: 0.7rem;" oninput="filtrarConsoleLogs()">
+                                    <div class="btn-group btn-group-sm" role="group">
+                                        <button type="button" id="btnFiltroConsoleTodos" class="btn btn-sm btn-primary fw-bold text-dark" style="font-size: 0.68rem;" onclick="definirFiltroConsole('todos')">Todos</button>
+                                        <button type="button" id="btnFiltroConsoleRastreio" class="btn btn-sm btn-outline-secondary border-custom text-white" style="font-size: 0.68rem;" onclick="definirFiltroConsole('rastreio')">Rastreio</button>
+                                        <button type="button" id="btnFiltroConsoleOmie" class="btn btn-sm btn-outline-secondary border-custom text-white" style="font-size: 0.68rem;" onclick="definirFiltroConsole('omie')">Webhooks</button>
+                                    </div>
+                                </div>
                             </div>
 
                             <div class="terminal-container flex-grow-1 p-3 rounded border border-custom shadow-sm"
@@ -434,7 +442,7 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
 
                                 <div id="consoleWebhook" class="d-flex flex-column gap-2">
                                     <div class="text-white-50">
-                                        # Escutando eventos do Omie...
+                                        # Escutando eventos do Omie e rastreio de cards...
                                     </div>
                                 </div>
 
@@ -720,25 +728,67 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
         }
     }
 
+    let filtroConsoleAtual = 'todos';
+
+    function parsePayloadSeguro(payload) {
+        if (!payload) return {};
+        if (typeof payload === 'object') return payload;
+        try { return JSON.parse(payload); } catch { return { raw: payload }; }
+    }
+
+    function resolverVisualLog(topico, payloadObj) {
+        const t = String(topico || '');
+        if (t === 'PING') {
+            return { categoria: 'omie', cor: 'text-info', icone: 'fa-satellite-dish', titulo: '[PING] Validação do Omie' };
+        }
+        if (t.startsWith('RASTREIO:')) {
+            const sub = t.replace('RASTREIO:', '');
+            const resumo = payloadObj && payloadObj.resumo ? payloadObj.resumo : sub;
+            let cor = 'text-accent';
+            let icone = 'fa-route';
+
+            if (sub.includes('MOVIDO') || sub.includes('TRANSFERIDO')) {
+                cor = 'text-warning';
+                icone = 'fa-arrows-left-right';
+            } else if (sub.includes('EXCLUIDO')) {
+                cor = 'text-danger';
+                icone = 'fa-trash';
+            } else if (sub.includes('ATUALIZADO')) {
+                cor = 'text-info';
+                icone = 'fa-pen-to-square';
+            } else if (sub.includes('IGNORADO') || sub.includes('SEM_MUDANCA')) {
+                cor = 'text-white-50';
+                icone = 'fa-circle-info';
+            } else if (sub.includes('CRIADO')) {
+                cor = 'text-accent';
+                icone = 'fa-plus-circle';
+            }
+
+            return { categoria: 'rastreio', cor, icone, titulo: \`[\${sub}] \${resumo}\` };
+        }
+        return { categoria: 'omie', cor: 'text-success', icone: 'fa-bolt', titulo: '[OMIE] ' + (t || 'Desconhecido') };
+    }
+
     // Função que cria o HTML do Card Acordeão
-    function criarCardAccordion(titulo, dataStr, jsonString, isPing) {
-        // Gera um ID único para o Bootstrap saber qual card abrir e fechar
-        const uniqueId = 'log_' + Date.now() + Math.floor(Math.random() * 1000);
-        const corIcone = isPing ? 'text-info' : 'text-success';
-        const icone = isPing ? 'fa-satellite-dish' : 'fa-bolt';
+    function criarCardAccordion(topico, dataStr, payloadRaw) {
+        const uniqueId = 'log_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+        const payloadObj = parsePayloadSeguro(payloadRaw);
+        const jsonString = formatarPayloadWebhook(payloadRaw);
+        const visual = resolverVisualLog(topico, payloadObj);
+        const textoBusca = (visual.titulo + ' ' + jsonString).toLowerCase().replace(/"/g, '');
 
         return \`
-        <div class="card bg-custom-darker border-custom shadow-sm mb-2" style="border-radius: 6px;">
+        <div class="card bg-custom-darker border-custom shadow-sm mb-2 console-log-item" data-categoria="\${visual.categoria}" data-busca="\${escapeHtmlWebhook(textoBusca)}" style="border-radius: 6px;">
             <div class="card-header bg-transparent border-0 p-2 d-flex justify-content-between align-items-center" 
                  data-bs-toggle="collapse" data-bs-target="#\${uniqueId}" 
                  style="cursor: pointer; transition: background 0.2s; border-radius: 6px;" 
                  onmouseover="this.style.backgroundColor='rgba(255,255,255,0.05)'" 
                  onmouseout="this.style.backgroundColor='transparent'">
-                <div class="text-truncate me-2">
+                <div class="text-truncate me-2" title="\${escapeHtmlWebhook(visual.titulo)}">
                     <span class="text-white-50 me-2" style="font-size: 0.7rem;">[\${dataStr}]</span>
-                    <strong class="\${corIcone}" style="font-size: 0.8rem;"><i class="fa-solid \${icone} me-1"></i> \${titulo}</strong>
+                    <strong class="\${visual.cor}" style="font-size: 0.78rem;"><i class="fa-solid \${visual.icone} me-1"></i> \${escapeHtmlWebhook(visual.titulo)}</strong>
                 </div>
-                <i class="fa-solid fa-chevron-down text-white-50" style="font-size: 0.7rem;"></i>
+                <i class="fa-solid fa-chevron-down text-white-50 flex-shrink-0" style="font-size: 0.7rem;"></i>
             </div>
             
             <div id="\${uniqueId}" class="collapse">
@@ -747,6 +797,53 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                 </div>
             </div>
         </div>\`;
+    }
+
+    function definirFiltroConsole(tipo) {
+        filtroConsoleAtual = tipo;
+        const botoes = {
+            todos: 'btnFiltroConsoleTodos',
+            rastreio: 'btnFiltroConsoleRastreio',
+            omie: 'btnFiltroConsoleOmie'
+        };
+        Object.entries(botoes).forEach(([chave, id]) => {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            btn.className = chave === tipo
+                ? 'btn btn-sm btn-primary fw-bold text-dark'
+                : 'btn btn-sm btn-outline-secondary border-custom text-white';
+        });
+        filtrarConsoleLogs();
+    }
+
+    function filtrarConsoleLogs() {
+        const termo = (document.getElementById('buscaConsoleLogs')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('#consoleWebhook .console-log-item').forEach(el => {
+            const cat = el.dataset.categoria || 'omie';
+            const busca = el.dataset.busca || '';
+            const bateCat = filtroConsoleAtual === 'todos' || cat === filtroConsoleAtual;
+            const bateTexto = !termo || busca.includes(termo);
+            el.style.display = (bateCat && bateTexto) ? '' : 'none';
+        });
+    }
+
+    function adicionarCardNoConsole(topico, dataObj, payloadRaw, noTopo = false) {
+        const consoleEl = document.getElementById('consoleWebhook');
+        if (!consoleEl) return;
+
+        if (consoleEl.innerHTML.includes('# Escutando eventos')) {
+            consoleEl.innerHTML = '';
+        }
+
+        const dataFormatada = dataObj.toLocaleDateString('pt-BR') + ' às ' + dataObj.toLocaleTimeString('pt-BR');
+        const divWrapper = document.createElement('div');
+        divWrapper.innerHTML = criarCardAccordion(topico, dataFormatada, payloadRaw);
+        const cardEl = divWrapper.firstElementChild;
+
+        if (noTopo) consoleEl.prepend(cardEl);
+        else consoleEl.appendChild(cardEl);
+
+        filtrarConsoleLogs();
     }
 
     // Função para ler o Histórico de Logs do banco ao carregar a página
@@ -760,22 +857,10 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                 consoleEl.innerHTML = '';
 
                 data.logs.forEach(log => {
-                    // Formata a data e hora do banco
-                    const dataObj = new Date(log.criado_em);
-                    const dataFormatada = dataObj.toLocaleDateString('pt-BR') + ' às ' + dataObj.toLocaleTimeString('pt-BR');
-                    
-                    const isPing = log.topico === 'PING';
-                    const titleMsg = isPing ? '[PING] Validação do Omie' : '[OMIE] ' + log.topico;
-                    const stringified = formatarPayloadWebhook(log.payload);
-
-                    // Cria o wrapper e injeta o HTML do acordeão
-                    const divWrapper = document.createElement('div');
-                    divWrapper.innerHTML = criarCardAccordion(titleMsg, dataFormatada, stringified, isPing);
-                    
-                    consoleEl.appendChild(divWrapper.firstElementChild);
+                    adicionarCardNoConsole(log.topico, new Date(log.criado_em), log.payload, false);
                 });
 
-                consoleEl.parentElement.scrollTop = consoleEl.parentElement.scrollHeight;
+                consoleEl.parentElement.scrollTop = 0;
             }
         } catch (e) {
             console.error("Erro ao buscar histórico de webhooks", e);
@@ -795,25 +880,18 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
             const socket = io();
 
             socket.on('webhook_omie_recebido', (data) => {
-                const consoleEl = document.getElementById('consoleWebhook');
+                // Ignora a segunda emissão (de notificação/toast) para não duplicar no console
+                if (data && data.resumo) return;
 
-                if (consoleEl.innerHTML.includes('# Escutando eventos')) {
-                    consoleEl.innerHTML = '';
-                }
+                const isPing = data && data.payload && data.payload.ping;
+                const topico = isPing ? 'PING' : (data?.payload?.topic || 'Desconhecido');
+                adicionarCardNoConsole(topico, new Date(), data?.payload || data, true);
+            });
 
-                // Pega a data e hora do exato momento em que recebeu o Webhook
-                const dataObj = new Date();
-                const dataFormatada = dataObj.toLocaleDateString('pt-BR') + ' às ' + dataObj.toLocaleTimeString('pt-BR');
-                
-                const isPing = data.payload && data.payload.ping;
-                const titleMsg = isPing ? '[PING] Validação do Omie' : '[OMIE] ' + (data.payload.topic || 'Desconhecido');
-                const stringified = formatarPayloadWebhook(data.payload);
-
-                // Cria o novo card acordeão em tempo real no topo
-                const divWrapper = document.createElement('div');
-                divWrapper.innerHTML = criarCardAccordion(titleMsg, dataFormatada, stringified, isPing);
-
-                consoleEl.prepend(divWrapper.firstElementChild); // Prepend para o mais recente ficar em cima!
+            socket.on('rastreio_card_log', (data) => {
+                if (!data) return;
+                const dataObj = data.criado_em ? new Date(data.criado_em) : new Date();
+                adicionarCardNoConsole(data.topico || 'RASTREIO:INFO', dataObj, data.payload || data, true);
             });
         }
     });
@@ -827,7 +905,7 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
     }
 
     function limparConsoleWebhook() {
-        document.getElementById('consoleWebhook').innerHTML = '<div class="text-white-50"># Escutando eventos do Omie...</div>';
+        document.getElementById('consoleWebhook').innerHTML = '<div class="text-white-50"># Escutando eventos do Omie e rastreio de cards...</div>';
     }
     </script>
   </body>

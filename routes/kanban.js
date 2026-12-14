@@ -437,12 +437,44 @@ router.get("/kanban/api/espacos/:id/colunas", isLogged, async (req, res) => {
 router.post("/kanban/api/cards/transferir", express.json(), isLogged, async (req, res) => {
     try {
         const { cardId, novaColunaId } = req.body;
-        
-        await db.promise().query("UPDATE kanban_cards SET coluna_id = ?, ordem = 999 WHERE id = ?", [novaColunaId, cardId]);
-        await db.promise().query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Transferido para outro Workspace', ?)", [cardId, req.session.user.nome]);
-        await db.promise().query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [cardId]);
+        const dbPromise = db.promise();
+
+        const [[origem]] = await dbPromise.query(
+            `SELECT kc.titulo, kc.coluna_id, kcol.titulo AS coluna_nome, et.nome AS espaco_nome
+             FROM kanban_cards kc
+             LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
+             LEFT JOIN espacos_trabalho et ON et.id = kcol.espaco_id
+             WHERE kc.id = ?`,
+            [cardId]
+        );
+        const [[destino]] = await dbPromise.query(
+            `SELECT kcol.titulo AS coluna_nome, et.nome AS espaco_nome
+             FROM kanban_colunas kcol
+             LEFT JOIN espacos_trabalho et ON et.id = kcol.espaco_id
+             WHERE kcol.id = ?`,
+            [novaColunaId]
+        );
+
+        await dbPromise.query("UPDATE kanban_cards SET coluna_id = ?, ordem = 999 WHERE id = ?", [novaColunaId, cardId]);
+        await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Transferido para outro Workspace', ?)", [cardId, req.session.user.nome]);
+        await dbPromise.query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [cardId]);
 
         registrarLogSistema(req.session.user.nome, 'Transferência de Card', 'Kanban Cards', `Card ID ${cardId} transferido para a coluna ID ${novaColunaId}.`);
+
+        const registrarRastreio = req.app.get("registrarRastreioCard");
+        if (registrarRastreio) {
+            await registrarRastreio(
+                "TRANSFERIDO",
+                `Card #${cardId} ("${origem?.titulo || 'N/A'}") | ${origem?.espaco_nome || '?'}/${origem?.coluna_nome || '?'} -> ${destino?.espaco_nome || '?'}/${destino?.coluna_nome || novaColunaId} | Por: ${req.session.user.nome}`,
+                {
+                    card_id: cardId,
+                    titulo: origem?.titulo || null,
+                    origem: { espaco: origem?.espaco_nome || null, coluna_id: origem?.coluna_id || null, coluna: origem?.coluna_nome || null },
+                    destino: { espaco: destino?.espaco_nome || null, coluna_id: novaColunaId, coluna: destino?.coluna_nome || null },
+                    usuario: req.session.user.nome
+                }
+            );
+        }
 
         res.json({ success: true });
     } catch(e) {

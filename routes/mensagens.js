@@ -607,7 +607,15 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
         return res.status(200).send("OK");
     }
 
-    const ETAPA_GATILHO = "20"; 
+    const ETAPA_GATILHO = "20";
+    const registrarRastreio = req.app.get("registrarRastreioCard");
+    const logRastreioOmie = async (tipo, resumo, detalhes = {}) => {
+        if (registrarRastreio) {
+            await registrarRastreio(tipo, resumo, { empresa: empresaConfig.nome, topico_omie: payload.topic, ...detalhes }, empresaConfig.nome);
+        } else {
+            console.log(`[RASTREIO:${tipo}] ${resumo}`);
+        }
+    };
 
     try {
         console.log(`[RASTREIO OMIE] Webhook recebido | Tópico: ${payload.topic} | Empresa: ${empresaConfig.nome} | Pedido: #${event.numeroPedido || 'N/A'} | Etapa: ${event.etapa || 'N/A'}`);
@@ -624,7 +632,11 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
             );
             const existenteEmpresa = jaExiste.find(c => (c.titulo || '').includes(empresaConfig.nome)) || jaExiste[0];
             if (existenteEmpresa) {
-                console.log(`[RASTREIO OMIE] Pedido #${event.numeroPedido} já existe -> Card #${existenteEmpresa.id} na coluna "${existenteEmpresa.coluna_nome}" (ID: ${existenteEmpresa.coluna_id}). Criação ignorada.`);
+                await logRastreioOmie(
+                    "OMIE_IGNORADO",
+                    `Pedido #${event.numeroPedido} já existe -> Card #${existenteEmpresa.id} mantido em "${existenteEmpresa.coluna_nome}"`,
+                    { pedido: event.numeroPedido, card_id: existenteEmpresa.id, coluna_id: existenteEmpresa.coluna_id, coluna_nome: existenteEmpresa.coluna_nome }
+                );
                 return res.status(200).send("OK");
             }
 
@@ -655,7 +667,11 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
 
             await salvarSnapshotOmie(dbPromise, insert.insertId, snapshotInicial);
             await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Criado via Omie Webhook', 'Omie')", [insert.insertId]);
-            console.log(`✅ Card criado: ${tituloCard}`);
+            await logRastreioOmie(
+                "OMIE_CRIADO",
+                `Card #${insert.insertId} criado via Omie ("${tituloCard}") na coluna ID ${colunaId}`,
+                { pedido: event.numeroPedido, card_id: insert.insertId, titulo: tituloCard, coluna_id: colunaId, prazo }
+            );
 
             if (io) {
                 const [rows] = await dbPromise.query("SELECT * FROM kanban_cards WHERE id = ?", [insert.insertId]);
@@ -743,7 +759,20 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
 
                         await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, ?, 'Omie')", [cardAlvo.id, msgHistorico]);
 
-                        console.log(`[RASTREIO OMIE] Card #${cardCompleto.id} atualizado | Mudou prazo: ${mudouPrazo} | Mudou desc: ${mudouDescricao} | Coluna confirmada no DB: "${cardCompleto.coluna_nome}" (ID: ${cardCompleto.coluna_id})`);
+                        await logRastreioOmie(
+                            "OMIE_ATUALIZADO",
+                            `Card #${cardCompleto.id} (#${numeroPedido}) atualizado via Omie | Coluna mantida: "${cardCompleto.coluna_nome || cardCompleto.coluna_id}" | Alterações: ${resultadoMerge.alteracoes.length > 0 ? resultadoMerge.alteracoes.join(', ') : (mudouPrazo ? 'Prazo' : 'Nenhuma')}`,
+                            {
+                                pedido: numeroPedido,
+                                card_id: cardCompleto.id,
+                                titulo: cardCompleto.titulo,
+                                coluna_id: cardCompleto.coluna_id,
+                                coluna_nome: cardCompleto.coluna_nome,
+                                mudou_prazo: mudouPrazo,
+                                mudou_descricao: mudouDescricao,
+                                alteracoes: resultadoMerge.alteracoes
+                            }
+                        );
 
                         if (io) {
                             const [tagsArray] = await dbPromise.query("SELECT etiqueta_id FROM kanban_cards_etiquetas WHERE card_id = ?", [cardAlvo.id]);
@@ -774,7 +803,11 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                             });
                         }
                     } else {
-                        console.log(`[RASTREIO OMIE] Pedido #${numeroPedido} (Card #${cardAlvo.id} em "${cardAlvo.coluna_nome}") alterado no Omie, sem mudança de prazo/itens.`);
+                        await logRastreioOmie(
+                            "OMIE_SEM_MUDANCA",
+                            `Pedido #${numeroPedido} (Card #${cardAlvo.id} em "${cardAlvo.coluna_nome}") alterado no Omie sem mudança de prazo/itens`,
+                            { pedido: numeroPedido, card_id: cardAlvo.id, coluna_id: cardAlvo.coluna_id, coluna_nome: cardAlvo.coluna_nome }
+                        );
                     }
                 }
             }
@@ -822,7 +855,11 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                         [`Omie excluiu o card "${cardAlvo.titulo}" (pedido #${numeroPedido} excluído no Omie)`]
                     );
 
-                    console.log(`[RASTREIO OMIE] Card #${cardAlvo.id} ("${cardAlvo.titulo}") EXCLUÍDO via Omie | Estava na coluna: "${cardAlvo.coluna_nome || 'N/A'}" (ID: ${cardAlvo.coluna_id})`);
+                    await logRastreioOmie(
+                        "OMIE_EXCLUIDO",
+                        `Card #${cardAlvo.id} ("${cardAlvo.titulo}") excluído via Omie | Estava em "${cardAlvo.coluna_nome || 'N/A'}"`,
+                        { pedido: numeroPedido, card_id: cardAlvo.id, titulo: cardAlvo.titulo, coluna_id: cardAlvo.coluna_id, coluna_nome: cardAlvo.coluna_nome }
+                    );
 
                     // 3. Remove em tempo real no quadro aberto e notifica
                     if (io) {
@@ -852,8 +889,8 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
 // BUSCAR O HISTÓRICO DE LOGS (EXIBIR NA TELA DE CONFIGURAÇÕES)
 router.get("/webhook/omie/logs", async (req, res) => {
     try {
-        // Traz os últimos 50 eventos registados, do mais recente para o mais antigo
-        const [logs] = await db.promise().query("SELECT * FROM webhook_logs ORDER BY criado_em ASC LIMIT 50");
+        // Traz os últimos 100 eventos registrados (webhooks + rastreio de cards), do mais recente para o mais antigo
+        const [logs] = await db.promise().query("SELECT * FROM webhook_logs ORDER BY id DESC LIMIT 100");
         res.json({ success: true, logs });
     } catch (error) {
         console.error("Erro ao buscar logs do webhook:", error);

@@ -64,6 +64,36 @@ const io = new Server(server, {
 
 app.set("io", io);
 
+// HELPER GLOBAL: LOG DE RASTREIO DE CARDS (TERMINAL + DB + CONSOLE CONFIG)
+const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANBAN") => {
+    const topico = `RASTREIO:${tipo}`;
+    const payloadObj = {
+        origem,
+        resumo,
+        ...detalhes
+    };
+
+    console.log(`[${topico}] ${resumo}`);
+
+    try {
+        await db.promise().query(
+            "INSERT INTO webhook_logs (topico, app_key, payload) VALUES (?, ?, ?)",
+            [topico, String(origem || "KANBAN").slice(0, 50), JSON.stringify(payloadObj)]
+        );
+    } catch (err) {
+        console.error("Erro ao gravar rastreio em webhook_logs:", err);
+    }
+
+    io.emit("rastreio_card_log", {
+        topico,
+        origem,
+        resumo,
+        payload: payloadObj,
+        criado_em: new Date().toISOString()
+    });
+};
+app.set("registrarRastreioCard", registrarRastreioCard);
+
 const motoristasOnline = new Map();
 // NOVA ESTRUTURA PARA PRESENÇA NOS WORKSPACES
 const kanbanPresenca = new Map(); 
@@ -414,7 +444,11 @@ io.on("connection", (socket) => {
                 const newId = result.insertId;
                 const usuarioCriador = dados.usuario || 'Sistema';
 
-                console.log(`[RASTREIO CARD] CRIADO | Card #${newId} ("${dados.titulo}") | Coluna ID: ${dados.colunaId} | Por: ${usuarioCriador}`);
+                registrarRastreioCard(
+                    "CRIADO",
+                    `Card #${newId} ("${dados.titulo}") criado na coluna ID ${dados.colunaId} por ${usuarioCriador}`,
+                    { card_id: newId, titulo: dados.titulo, coluna_id: dados.colunaId, usuario: usuarioCriador }
+                );
 
                 db.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Card Criado', ?)", [newId, usuarioCriador]);
                 db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioCriador} criou o card: "${dados.titulo}"`]);
@@ -455,7 +489,17 @@ io.on("connection", (socket) => {
             const colOrigemNome = estadoAnterior ? (estadoAnterior.coluna_nome || estadoAnterior.coluna_id) : "N/A";
             const colOrigemId = estadoAnterior ? estadoAnterior.coluna_id : "N/A";
 
-            console.log(`[RASTREIO CARD] MOVIDO | Card #${dados.cardId} ("${tituloCard}") | "${colOrigemNome}" (ID: ${colOrigemId}) -> "${dados.nomeColuna || dados.novaColunaId}" (ID: ${dados.novaColunaId}) | Por: ${dados.usuario || 'Sistema'}`);
+            await registrarRastreioCard(
+                "MOVIDO",
+                `Card #${dados.cardId} ("${tituloCard}") | "${colOrigemNome}" -> "${dados.nomeColuna || dados.novaColunaId}" | Por: ${dados.usuario || 'Sistema'}`,
+                {
+                    card_id: dados.cardId,
+                    titulo: tituloCard,
+                    coluna_origem: { id: colOrigemId, nome: colOrigemNome },
+                    coluna_destino: { id: dados.novaColunaId, nome: dados.nomeColuna || null },
+                    usuario: dados.usuario || 'Sistema'
+                }
+            );
 
             const acaoTexto = dados.nomeColuna ? `Movido para ${dados.nomeColuna}` : 'Moveu ou reordenou o card';
 
@@ -512,7 +556,20 @@ io.on("connection", (socket) => {
                 [dados.id]
             );
 
-            console.log(`[RASTREIO CARD] ATUALIZADO | Card #${dados.id} ("${dados.titulo}") | Coluna mantida: "${cardAtual?.coluna_nome || 'N/A'}" (ID: ${cardAtual?.coluna_id || 'N/A'}) | Por: ${dados.usuario || 'Sistema'}`);
+            await registrarRastreioCard(
+                "ATUALIZADO",
+                `Card #${dados.id} ("${dados.titulo}") | Coluna: "${cardAtual?.coluna_nome || 'N/A'}" | Por: ${dados.usuario || 'Sistema'}`,
+                {
+                    card_id: dados.id,
+                    titulo: dados.titulo,
+                    coluna_id: cardAtual?.coluna_id || null,
+                    coluna_nome: cardAtual?.coluna_nome || null,
+                    concluido: !!dados.concluido,
+                    prazo: dados.prazo || null,
+                    prioridade: dados.prioridade || 'normal',
+                    usuario: dados.usuario || 'Sistema'
+                }
+            );
 
             io.emit("card_atualizado", {
                 ...dados,
@@ -540,7 +597,11 @@ io.on("connection", (socket) => {
 
         // Se for remoção silenciosa (transferência entre workspaces), NÃO apaga do banco
         if (silencioso) {
-            console.log(`[RASTREIO CARD] TRANSFERÊNCIA (REMOÇÃO VISUAL) | Card #${cardId} mantido no DB na coluna de destino | Por: ${usuario}`);
+            await registrarRastreioCard(
+                "TRANSFERIDO",
+                `Card #${cardId} removido visualmente do board anterior (mantido no DB) | Por: ${usuario}`,
+                { card_id: cardId, usuario, silencioso: true }
+            );
             io.emit("card_deletado", { id: cardId, usuario, silencioso: true });
             return;
         }
@@ -559,7 +620,17 @@ io.on("connection", (socket) => {
 
             await dbPromise.query("DELETE FROM kanban_cards WHERE id = ?", [cardId]);
 
-            console.log(`[RASTREIO CARD] EXCLUÍDO | Card #${cardId} ("${tituloCard}") | Estava na coluna: "${infoCard?.coluna_nome || 'N/A'}" (ID: ${infoCard?.coluna_id || 'N/A'}) | Por: ${usuario}`);
+            await registrarRastreioCard(
+                "EXCLUIDO",
+                `Card #${cardId} ("${tituloCard}") excluído da coluna "${infoCard?.coluna_nome || 'N/A'}" | Por: ${usuario}`,
+                {
+                    card_id: cardId,
+                    titulo: tituloCard,
+                    coluna_id: infoCard?.coluna_id || null,
+                    coluna_nome: infoCard?.coluna_nome || null,
+                    usuario
+                }
+            );
 
             registrarLogSistema(usuario, 'Exclusão', 'Kanban Cards', `Excluiu o card "${tituloCard}" (ID ${cardId}).`);
             await dbPromise.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuario} excluiu o card "${tituloCard}"`]);

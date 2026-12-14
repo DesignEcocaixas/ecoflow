@@ -293,7 +293,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
             <h6 class="modal-title fw-bold" style="font-size: 0.85rem;"><i class="fa-solid fa-pen-to-square me-2 text-warning"></i> Editar Caderno de Entregas</h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
-          <div class="modal-body p-4 bg-custom-dark">
+          <div class="modal-body p-4 bg-custom-dark position-relative" id="modalEditBody${c.id}">
             <div class="row g-3 mb-4">
               <div class="col-12 col-md-4">
                 <label class="form-label text-muted fw-bold mb-1" style="font-size:0.75rem;">Motorista</label>
@@ -323,9 +323,15 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
               </div>
             </div>
 
-            <div class="d-flex justify-content-between align-items-end mb-2 border-bottom border-custom pb-2">
+            <div class="d-flex justify-content-between align-items-end mb-2 border-bottom border-custom pb-2 flex-wrap gap-2">
                 <h6 class="fw-bold text-white mb-0" style="font-size: 0.8rem;"><i class="fa-solid fa-route me-1 text-accent"></i> Modificar Locais e Rota</h6>
-                <button type="button" class="btn btn-sm btn-outline-primary fw-bold" style="font-size: 0.75rem;" onclick="addEntregaDinamica('containerEdicao${c.id}')"><i class="fa-solid fa-plus me-1"></i> Inserir Linha</button>
+                <div class="d-flex gap-2">
+                    <input type="file" id="inputPdfPedidoEdicao${c.id}" accept="application/pdf,.pdf" multiple class="d-none" onchange="importarPdfParaCaderno(this, 'containerEdicao${c.id}', 'modalEditBody${c.id}')">
+                    <button type="button" class="btn btn-sm btn-outline-warning fw-bold px-3 py-1 shadow-sm" style="font-size: 0.75rem;" onclick="document.getElementById('inputPdfPedidoEdicao${c.id}').click()" title="Adicionar entregas automaticamente usando PDF(s) da proposta/pedido">
+                        <i class="fa-solid fa-file-pdf me-1"></i> Importar PDF
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold" style="font-size: 0.75rem;" onclick="addEntregaDinamica('containerEdicao${c.id}')"><i class="fa-solid fa-plus me-1"></i> Inserir Linha</button>
+                </div>
             </div>
             
             <div id="containerEdicao${c.id}" class="pt-2 pb-2 px-1 container-entregas-dinamico">
@@ -2326,18 +2332,20 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
           }, 50);
       }
 
-      async function importarPdfParaCaderno(inputEl, containerId) {
+      async function importarPdfParaCaderno(inputEl, containerId, spinnerBodyId) {
           if (!inputEl.files || inputEl.files.length === 0) return;
 
           const container = document.getElementById(containerId);
           if (!container) return;
+
+          const bodyId = spinnerBodyId || inputEl.closest('.modal-body')?.id || 'modalNovoBody';
 
           const formData = new FormData();
           for (let i = 0; i < inputEl.files.length; i++) {
               formData.append('pdfs', inputEl.files[i]);
           }
 
-          mostrarSpinnerLocal('modalNovoBody', 'Lendo PDF...');
+          mostrarSpinnerLocal(bodyId, 'Lendo PDF...');
 
           try {
               const response = await fetch('/caderno-entregas/ler-pdf', {
@@ -2422,7 +2430,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
               mostrarToast('erro', 'Falha de Conexão', 'Não foi possível processar o arquivo PDF.');
           } finally {
               inputEl.value = '';
-              ocultarSpinnerLocal('modalNovoBody');
+              ocultarSpinnerLocal(bodyId);
           }
       }
 

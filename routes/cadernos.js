@@ -6,7 +6,59 @@ const pdfkit = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
 const ExcelJS = require("exceljs");
+const multer = require("multer");
+const pdfParseLib = require("pdf-parse");
 const { uploadClientes } = require("../config/uploadConfig");
+
+const uploadPdfMemoria = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (file.mimetype === 'application/pdf' || file.originalname.toLowerCase().endsWith('.pdf')) {
+            return cb(null, true);
+        }
+        cb(new Error('Envie apenas arquivos PDF.'));
+    }
+});
+
+async function extrairTextoPdf(buffer) {
+    if (typeof pdfParseLib === 'function') {
+        const res = await pdfParseLib(buffer, {
+            pagerender: (pageData) => {
+                return pageData.getTextContent({
+                    normalizeWhitespace: false,
+                    disableCombineTextItems: false
+                }).then((textContent) => {
+                    let lastY = null;
+                    let text = '';
+                    for (const item of textContent.items) {
+                        const str = item.str || '';
+                        if (!str) continue;
+                        const y = item.transform[5];
+                        if (lastY === null || Math.abs(lastY - y) <= 2) {
+                            text += (text && !text.endsWith(' ') && !text.endsWith('\n') ? ' ' : '') + str;
+                        } else {
+                            text += '\n' + str;
+                        }
+                        lastY = y;
+                    }
+                    return text;
+                });
+            }
+        });
+        return res.text || '';
+    }
+    if (pdfParseLib && typeof pdfParseLib.PDFParse === 'function') {
+        const parser = new pdfParseLib.PDFParse({ data: buffer });
+        try {
+            const res = await parser.getText();
+            return res.text || '';
+        } finally {
+            if (typeof parser.destroy === 'function') await parser.destroy();
+        }
+    }
+    throw new Error('Biblioteca pdf-parse incompatível.');
+}
 
 const { enviarMensagem } = require("../services/whatsappService");
 
@@ -712,6 +764,315 @@ router.get('/exportar/caderno-entregas', async (req, res) => {
     }
 });
 
+// =======================================================
+// EXPORTAR RELATÓRIO DE RANKING DE CAIXAS POR PERÍODO
+// =======================================================
+router.get('/caderno-entregas/relatorio-caixas', async (req, res) => {
+    if (!req.session.user) return res.redirect("/login");
+
+    try {
+        const { data_inicio, data_fim, material: filtroMaterial, tipo: filtroPersonalizacao, tipo_caixa: filtroTipoCaixa } = req.query;
+
+        const where = ["i.itens_pedido IS NOT NULL", "TRIM(i.itens_pedido) != ''", "TRIM(i.itens_pedido) != '-'"];
+        const params = [];
+
+        if (data_inicio) { where.push("DATE(c.data_criacao) >= ?"); params.push(data_inicio); }
+        if (data_fim) { where.push("DATE(c.data_criacao) <= ?"); params.push(data_fim); }
+
+        const [rows] = await db.promise().query(`
+            SELECT i.itens_pedido, i.quantidade, c.data_criacao
+            FROM caderno_entregas_itens i
+            INNER JOIN caderno_entregas c ON c.id = i.caderno_id
+            WHERE ${where.join(" AND ")}
+            ORDER BY c.data_criacao ASC
+        `, params);
+
+        const removerAcentos = (str) =>
+            String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+        const removerTermos = (texto, grupo) =>
+            texto.replace(new RegExp(`(^|\\s)(?:${grupo})(?=\\s|$)`, 'gi'), ' ');
+
+        const parseItemCaixa = (rawStr, fallbackQtd = null) => {
+            let texto = String(rawStr || '').trim();
+            if (!texto || texto === '-') return null;
+
+            // 1. Extrai quantidade do formato "(x100)", "(100)" ou "x100" no final
+            let qtd = null;
+            const matchParen = texto.match(/\(\s*x?\s*(\d+)\s*x?\s*\)/i);
+            if (matchParen) {
+                qtd = parseInt(matchParen[1], 10);
+                texto = texto.replace(matchParen[0], ' ');
+            } else {
+                const matchFim = texto.match(/(?:^|\s)(?:x\s*(\d+)|(\d+)\s*x)\s*$/i);
+                if (matchFim) {
+                    qtd = parseInt(matchFim[1] || matchFim[2], 10);
+                    texto = texto.replace(matchFim[0], ' ');
+                }
+            }
+
+            if (qtd === null) {
+                if (fallbackQtd !== null && fallbackQtd > 0) qtd = fallbackQtd;
+                else qtd = 1;
+            }
+            if (!qtd || qtd <= 0) return null;
+
+            // Normaliza abreviações com ponto (ex: "PERSON.", "PERS.", "CX.") para facilitar matching e limpeza
+            const textoNorm = texto
+                .replace(/\b(PERSON|PERS)\./gi, '$1 ')
+                .replace(/\bCX\./gi, 'CX ');
+
+            const semAcento = removerAcentos(textoNorm).toUpperCase().replace(/[-–/|]+/g, ' ');
+
+            // 2. Identifica Offset e Personalização
+            const isOffset = /(^|\s)(OFF\s*SET|OFFSET)(?=\s|$)/.test(semAcento);
+
+            let personalizacao = 'Não informado';
+            if (isOffset) {
+                personalizacao = 'Offset';
+            } else if (
+                /(^|\s)(PERSONALIZAD[AO]S?|PERSONALIZACAO|PERSON|PERS|IMPRESS[AO]S?)(?=\s|$)/.test(semAcento) ||
+                /\b\d+\s*COR(ES)?\b/.test(semAcento)
+            ) {
+                personalizacao = 'Personalizada';
+            } else if (/(^|\s)(LIS[AO]S?)(?=\s|$)/.test(semAcento)) {
+                personalizacao = 'Lisa';
+            }
+
+            // 3. Identifica Material (todos os modelos Offset são Branca)
+            let material = 'Não informado';
+            if (isOffset) {
+                material = 'Branca';
+            } else if (/(^|\s)(BRANC[AO]S?|BR)(?=\s|$)/.test(semAcento)) {
+                material = 'Branca';
+            } else if (/(^|\s)(PARD[AO]S?|KRAFT)(?=\s|$)/.test(semAcento)) {
+                material = 'Parda';
+            }
+
+            // 4. Identifica Tipo (Separada se constar SEPARADA, senão Conjugada)
+            const tipoCaixa = /(^|\s)(SEPARAD[AO]S?)(?=\s|$)/.test(semAcento) ? 'Separada' : 'Conjugada';
+
+            // 5. Extrai e padroniza o Modelo da caixa
+            let modelo = textoNorm.toUpperCase().replace(/[-–/|]+/g, ' ').replace(/\(\s*\)/g, ' ');
+            modelo = modelo.replace(/^(CX|CAIXAS?)\s+(DE\s+|PARA\s+)?/i, '');
+            modelo = removerTermos(modelo, 'CX|CAIXAS?');
+            modelo = removerTermos(modelo, 'OFF\\s*SET|OFFSET');
+            modelo = removerTermos(modelo, 'BRANC[AO]S?|BR|PARD[AO]S?|KRAFT');
+            modelo = removerTermos(modelo, 'PERSONALIZAD[AO]S?|PERSONALIZA[CÇ][AÃ]O|PERSON|PERS|LIS[AO]S?|IMPRESS[AO]S?');
+            modelo = removerTermos(modelo, 'SEPARAD[AO]S?|CONJUGAD[AO]S?');
+            modelo = modelo.replace(/\bCOM\s+\d+\s*COR(ES)?\b/gi, ' ');
+            modelo = modelo.replace(/\b\d+\s*COR(ES)?\b/gi, ' ');
+            modelo = modelo.replace(/\bOITAVAD[AO]S?\b/gi, 'OTV');
+            modelo = modelo.replace(/\bALCA\b/gi, 'ALÇA');
+
+            if (/\b(OTV|SMART|RETANGULAR|QUADRADA|BROTO|HEXAGONAL|AL[CÇ]A|MALETA|BOLO)\b/i.test(modelo)) {
+                modelo = modelo.replace(/\b(DE\s+)?PIZZAS?\b/gi, ' ');
+            }
+
+            modelo = modelo.replace(/\s+/g, ' ').trim();
+            if (!modelo) modelo = textoNorm.toUpperCase().replace(/\s+/g, ' ').trim() || 'OUTROS';
+
+            return {
+                modelo,
+                modeloChave: removerAcentos(modelo).toUpperCase(),
+                tipoCaixa,
+                material,
+                personalizacao,
+                qtd
+            };
+        };
+
+        const mapaRanking = new Map();
+        const mapaModelos = new Map();
+        const mapaTipoCaixa = new Map();
+        const mapaMaterial = new Map();
+        const mapaPersonalizacao = new Map();
+
+        rows.forEach(row => {
+            const partes = String(row.itens_pedido)
+                .split(/\s*(?:,(?!\d)|;|\r?\n|\|)\s*/)
+                .map(p => p.trim())
+                .filter(Boolean);
+
+            const matchQtdLinha = String(row.quantidade || '').match(/\d+/);
+            const qtdLinha = matchQtdLinha ? parseInt(matchQtdLinha[0], 10) : null;
+
+            partes.forEach(parte => {
+                const parsed = parseItemCaixa(parte, partes.length === 1 ? qtdLinha : null);
+                if (!parsed) return;
+
+                if (filtroMaterial && parsed.material.toLowerCase() !== filtroMaterial.toLowerCase()) return;
+                if (filtroPersonalizacao && parsed.personalizacao.toLowerCase() !== filtroPersonalizacao.toLowerCase()) return;
+                if (filtroTipoCaixa && parsed.tipoCaixa.toLowerCase() !== filtroTipoCaixa.toLowerCase()) return;
+
+                const chave = `${parsed.modeloChave}|${parsed.tipoCaixa}|${parsed.material}|${parsed.personalizacao}`;
+                if (!mapaRanking.has(chave)) {
+                    mapaRanking.set(chave, {
+                        modelo: parsed.modelo,
+                        tipoCaixa: parsed.tipoCaixa,
+                        material: parsed.material,
+                        personalizacao: parsed.personalizacao,
+                        quantidade: 0
+                    });
+                }
+                mapaRanking.get(chave).quantidade += parsed.qtd;
+
+                if (!mapaModelos.has(parsed.modeloChave)) {
+                    mapaModelos.set(parsed.modeloChave, { modelo: parsed.modelo, quantidade: 0 });
+                }
+                mapaModelos.get(parsed.modeloChave).quantidade += parsed.qtd;
+
+                mapaTipoCaixa.set(parsed.tipoCaixa, (mapaTipoCaixa.get(parsed.tipoCaixa) || 0) + parsed.qtd);
+                mapaMaterial.set(parsed.material, (mapaMaterial.get(parsed.material) || 0) + parsed.qtd);
+                mapaPersonalizacao.set(parsed.personalizacao, (mapaPersonalizacao.get(parsed.personalizacao) || 0) + parsed.qtd);
+            });
+        });
+
+        const ranking = Array.from(mapaRanking.values()).sort((a, b) => {
+            if (b.quantidade !== a.quantidade) return b.quantidade - a.quantidade;
+            return a.modelo.localeCompare(b.modelo, 'pt-BR');
+        });
+
+        if (ranking.length === 0) {
+            return res.send("<script>alert('Nenhum item encontrado para o período e filtros selecionados.'); window.close();</script>");
+        }
+
+        const totalGeral = ranking.reduce((acc, item) => acc + item.quantidade, 0);
+
+        const fmtDataBr = (iso) => iso ? iso.split('-').reverse().join('/') : '';
+        let periodoTexto = 'GERAL';
+        if (data_inicio && data_fim) periodoTexto = `${fmtDataBr(data_inicio)} A ${fmtDataBr(data_fim)}`;
+        else if (data_inicio) periodoTexto = `A PARTIR DE ${fmtDataBr(data_inicio)}`;
+        else if (data_fim) periodoTexto = `ATÉ ${fmtDataBr(data_fim)}`;
+
+        const workbook = new ExcelJS.Workbook();
+
+        // ==========================================
+        // ABA 1: RANKING DETALHADO DE CAIXAS
+        // ==========================================
+        const sheet = workbook.addWorksheet('Ranking de Caixas');
+        sheet.columns = [
+            { header: 'RANKING', key: 'pos', width: 12 },
+            { header: 'MODELO DA CAIXA', key: 'modelo', width: 32 },
+            { header: 'TIPO', key: 'tipoCaixa', width: 16 },
+            { header: 'MATERIAL', key: 'material', width: 18 },
+            { header: 'PERSONALIZAÇÃO', key: 'personalizacao', width: 20 },
+            { header: 'QUANTIDADE', key: 'quantidade', width: 16 },
+            { header: '% DO TOTAL', key: 'pct', width: 15 }
+        ];
+
+        sheet.insertRow(1, []);
+        sheet.mergeCells('A1:G1');
+        const tituloCell = sheet.getCell('A1');
+        tituloCell.value = `RANKING DE CAIXAS ENTREGUES (${periodoTexto})`;
+        tituloCell.font = { bold: true, size: 13, color: { argb: 'FF0D5749' } };
+        tituloCell.alignment = { horizontal: 'center', vertical: 'middle' };
+        tituloCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF4F7F6' } };
+        sheet.getRow(1).height = 30;
+
+        sheet.getRow(2).eachCell(cell => {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0D5749' } };
+            cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        });
+        sheet.getRow(2).height = 22;
+
+        ranking.forEach((item, idx) => {
+            const row = sheet.addRow({
+                pos: `${idx + 1}º`,
+                modelo: item.modelo,
+                tipoCaixa: item.tipoCaixa,
+                material: item.material,
+                personalizacao: item.personalizacao,
+                quantidade: item.quantidade,
+                pct: totalGeral > 0 ? item.quantidade / totalGeral : 0
+            });
+            row.getCell('pos').alignment = { horizontal: 'center', vertical: 'middle' };
+            row.getCell('tipoCaixa').alignment = { horizontal: 'center', vertical: 'middle' };
+            row.getCell('material').alignment = { horizontal: 'center', vertical: 'middle' };
+            row.getCell('personalizacao').alignment = { horizontal: 'center', vertical: 'middle' };
+            row.getCell('quantidade').numFmt = '#,##0';
+            row.getCell('quantidade').alignment = { horizontal: 'center', vertical: 'middle' };
+            row.getCell('pct').numFmt = '0.00%';
+            row.getCell('pct').alignment = { horizontal: 'center', vertical: 'middle' };
+        });
+
+        const totalRow = sheet.addRow({
+            pos: '',
+            modelo: 'TOTAL GERAL',
+            tipoCaixa: '',
+            material: '',
+            personalizacao: '',
+            quantidade: totalGeral,
+            pct: 1
+        });
+        totalRow.eachCell(cell => {
+            cell.font = { bold: true, color: { argb: 'FF0D5749' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F5E9' } };
+        });
+        totalRow.getCell('quantidade').numFmt = '#,##0';
+        totalRow.getCell('quantidade').alignment = { horizontal: 'center', vertical: 'middle' };
+        totalRow.getCell('pct').numFmt = '0.00%';
+        totalRow.getCell('pct').alignment = { horizontal: 'center', vertical: 'middle' };
+
+        sheet.eachRow(row => {
+            row.eachCell(cell => {
+                cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+            });
+        });
+
+        // ==========================================
+        // ABA 2: RESUMO CONSOLIDADO (TIPO / MATERIAL / PERSONALIZAÇÃO / MODELO)
+        // ==========================================
+        const sheetResumo = workbook.addWorksheet('Resumo Geral');
+        sheetResumo.columns = [
+            { width: 32 },
+            { width: 16 },
+            { width: 15 }
+        ];
+
+        const adicionarBlocoResumo = (tituloBloco, entradas) => {
+            const rTit = sheetResumo.addRow([tituloBloco, 'QUANTIDADE', '% DO TOTAL']);
+            rTit.eachCell(cell => {
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0D5749' } };
+                cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+            });
+
+            entradas.sort((a, b) => b[1] - a[1]).forEach(([label, qtd]) => {
+                const r = sheetResumo.addRow([label, qtd, totalGeral > 0 ? qtd / totalGeral : 0]);
+                r.getCell(2).numFmt = '#,##0';
+                r.getCell(2).alignment = { horizontal: 'center' };
+                r.getCell(3).numFmt = '0.00%';
+                r.getCell(3).alignment = { horizontal: 'center' };
+                r.eachCell(cell => {
+                    cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+                });
+            });
+            sheetResumo.addRow([]);
+        };
+
+        adicionarBlocoResumo('TOTAL POR TIPO', Array.from(mapaTipoCaixa.entries()));
+        adicionarBlocoResumo('TOTAL POR MATERIAL', Array.from(mapaMaterial.entries()));
+        adicionarBlocoResumo('TOTAL POR PERSONALIZAÇÃO', Array.from(mapaPersonalizacao.entries()));
+        adicionarBlocoResumo(
+            'RANKING CONSOLIDADO POR MODELO',
+            Array.from(mapaModelos.values()).map(m => [m.modelo, m.quantidade])
+        );
+
+        const dataHoje = new Date().toLocaleDateString('pt-BR').replace(/\//g, '-');
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename=Ranking_Caixas_${dataHoje}.xlsx`);
+
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (err) {
+        console.error('[ERRO EXPORTAR RANKING CAIXAS]', err);
+        res.status(500).send('Erro ao gerar relatório de ranking de caixas.');
+    }
+});
+
 //EXPORTAR CADERNO ENTREGAS PARA MOTORISTAS (PDF)
 router.get("/caderno-entregas/pdf/:id", async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
@@ -1118,6 +1479,470 @@ router.get("/caderno-entregas/migrar-coordenadas", async (req, res) => {
     } catch (error) {
         console.error("[ERRO NA MIGRAÇÃO]:", error);
         if (!res.headersSent) res.status(500).send("Erro interno ao tentar rodar a migração.");
+    }
+});
+
+// =========================================================================
+// ROTA POST: LER PDF(S) DE PROPOSTA/PEDIDO OMIE PARA PREENCHIMENTO DO CADERNO
+// =========================================================================
+// =========================================================================
+// ROTA POST: LER PDF(S) DE PROPOSTA/PEDIDO OMIE PARA PREENCHIMENTO DO CADERNO
+// =========================================================================
+router.post("/caderno-entregas/ler-pdf", uploadPdfMemoria.array("pdfs", 20), async (req, res) => {
+    if (!req.session.user) return res.status(401).json({ success: false, message: "Não autorizado." });
+    if (!req.files || req.files.length === 0) {
+        return res.status(400).json({ success: false, message: "Nenhum arquivo PDF enviado." });
+    }
+
+    const normalizar = (str) =>
+        String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+
+    const parseNumeroBr = (str) => {
+        const limpo = String(str || '').replace(/\./g, '').replace(',', '.');
+        const num = parseFloat(limpo);
+        return isNaN(num) ? 0 : num;
+    };
+
+    // =====================================================================
+    // MATCHING POR SIMILARIDADE: CLIENTES (clientes_historico)
+    // =====================================================================
+    const STOPWORDS_CLIENTE = new Set([
+        'DE', 'DA', 'DO', 'DOS', 'DAS', 'E', 'EM', 'NO', 'NA',
+        'LTDA', 'ME', 'EPP', 'EIRELI', 'SA', 'S/A', 'CIA', 'IND', 'COM', 'SERV', 'SERVICOS', 'INDUSTRIA'
+    ]);
+    const GENERICOS_CLIENTE = new Set([
+        'PIZZA', 'PIZZARIA', 'PIZZAS', 'RESTAURANTE', 'LANCHONETE', 'LANCHES',
+        'HAMBURGUERIA', 'HAMBURGUER', 'HAMBURGER', 'BURGUER', 'BURGER',
+        'DOCERIA', 'CONFEITARIA', 'PADARIA', 'PANIFICADORA', 'ESFIHARIA',
+        'DELIVERY', 'EXPRESS', 'GOURMET', 'FOOD', 'BAR', 'CAFE', 'LOJA',
+        'MERCADO', 'SUPERMERCADO', 'COMERCIO', 'ALIMENTOS', 'DISTRIBUIDORA',
+        'SALGADOS', 'SALGADERIA', 'PASTELARIA', 'ACAI', 'SORVETERIA', 'MASSAS',
+        'PLASTICOS', 'PLASTICO', 'EMBALAGENS', 'EMBALAGEM', 'PVC', 'SOLUCOES', 'PRODUTOS'
+    ]);
+
+    const prepararCliente = (nome) => {
+        const base = normalizar(nome).replace(/[^A-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        const palavras = base.split(' ').filter(w => w.length > 0 && !STOPWORDS_CLIENTE.has(w));
+        const distintivas = palavras.filter(w => !GENERICOS_CLIENTE.has(w));
+        const genericas = palavras.filter(w => GENERICOS_CLIENTE.has(w));
+        const compactoFull = palavras.join('');
+        const compactoDist = distintivas.length > 0 ? distintivas.join('') : compactoFull;
+        return { base, palavras, distintivas, genericas, compactoFull, compactoDist };
+    };
+
+    const tokensSemelhantes = (a, b) => {
+        if (a === b) return true;
+        if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
+        if (a.length >= 5 && b.length >= 5 && Math.abs(a.length - b.length) <= 1) {
+            let i = 0, j = 0, diffs = 0;
+            while (i < a.length && j < b.length) {
+                if (a[i] === b[j]) { i++; j++; }
+                else {
+                    diffs++;
+                    if (diffs > 1) return false;
+                    if (a.length > b.length) i++;
+                    else if (b.length > a.length) j++;
+                    else { i++; j++; }
+                }
+            }
+            return (diffs + (a.length - i) + (b.length - j)) <= 1;
+        }
+        return false;
+    };
+
+    const encontrarMelhorCliente = (clientePdf, clientesPreparados) => {
+        if (!clientePdf) return null;
+        const pdfCli = prepararCliente(clientePdf);
+
+        // 1. Match exato normalizado ou exato ignorando espaços (ex: NOVAFORMA <-> NOVA FORMA)
+        const exato = clientesPreparados.find(c => c.info.base === pdfCli.base);
+        if (exato) return exato.raw;
+
+        if (pdfCli.compactoFull.length >= 4) {
+            const exatoCompacto = clientesPreparados.find(c => c.info.compactoFull === pdfCli.compactoFull);
+            if (exatoCompacto) return exatoCompacto.raw;
+        }
+
+        if (pdfCli.compactoDist.length >= 4) {
+            const exatoDist = clientesPreparados.find(c => c.info.compactoDist === pdfCli.compactoDist);
+            if (exatoDist) return exatoDist.raw;
+        }
+
+        let melhor = null;
+        let melhorScore = 0;
+
+        for (const cand of clientesPreparados) {
+            const dbCli = cand.info;
+            let score = 0;
+
+            // 2. Comparação sem espaços (cobre nomes colados/separados + razão social extra)
+            const cPdf = pdfCli.compactoDist;
+            const cDb = dbCli.compactoDist;
+            if (cPdf.length >= 5 && cDb.length >= 5) {
+                const minLen = Math.min(cPdf.length, cDb.length);
+                const maxLen = Math.max(cPdf.length, cDb.length);
+                const ratio = minLen / maxLen;
+
+                if (cPdf === cDb) {
+                    score = Math.max(score, 1.8);
+                } else if (minLen >= 6 && (cPdf.startsWith(cDb) || cDb.startsWith(cPdf))) {
+                    score = Math.max(score, 0.75 + 0.25 * ratio);
+                } else if (minLen >= 7 && (cPdf.includes(cDb) || cDb.includes(cPdf))) {
+                    score = Math.max(score, 0.65 + 0.25 * ratio);
+                }
+            }
+
+            // 3. Comparação por palavras distintivas
+            if (pdfCli.distintivas.length > 0 && dbCli.distintivas.length > 0) {
+                let hitsPdf = 0;
+                for (const p of pdfCli.distintivas) {
+                    if (dbCli.distintivas.some(d => tokensSemelhantes(p, d))) hitsPdf++;
+                }
+                let hitsDb = 0;
+                for (const d of dbCli.distintivas) {
+                    if (pdfCli.distintivas.some(p => tokensSemelhantes(d, p))) hitsDb++;
+                }
+
+                if (hitsPdf > 0 && hitsDb > 0) {
+                    const falsoPositivoParcial = (pdfCli.distintivas.length >= 2 && dbCli.distintivas.length >= 2 && hitsPdf === 1 && hitsDb === 1);
+                    if (!falsoPositivoParcial) {
+                        const covPdf = hitsPdf / pdfCli.distintivas.length;
+                        const covDb = hitsDb / dbCli.distintivas.length;
+                        let tokScore = (covPdf * 0.55) + (covDb * 0.45);
+
+                        if (pdfCli.genericas.length > 0 && dbCli.genericas.length > 0) {
+                            const hitGen = pdfCli.genericas.some(g => dbCli.genericas.some(dg => tokensSemelhantes(g, dg)));
+                            if (hitGen) tokScore += 0.1;
+                        }
+
+                        if (dbCli.base.includes(pdfCli.base) || pdfCli.base.includes(dbCli.base)) {
+                            tokScore += 0.15;
+                        }
+
+                        score = Math.max(score, tokScore);
+                    }
+                }
+            } else if (pdfCli.base.length >= 4 && (dbCli.base.includes(pdfCli.base) || pdfCli.base.includes(dbCli.base))) {
+                score = Math.max(score, 0.7);
+            }
+
+            if (score > melhorScore) {
+                melhorScore = score;
+                melhor = cand.raw;
+            }
+        }
+
+        return (melhor && melhorScore >= 0.65) ? melhor : null;
+    };
+
+    // =====================================================================
+    // MATCHING POR SIMILARIDADE: ITENS DO CATÁLOGO (itens_catalogo)
+    // =====================================================================
+    const STOPWORDS_CATALOGO = new Set([
+        'CX', 'CAIXA', 'CAIXAS', 'DE', 'DA', 'DO', 'PARA', 'COM', 'PIZZA', 'PIZZAS', 'UN', 'UNIDADE', 'CONJUGADA', 'CONJUGADO'
+    ]);
+
+    const MAPA_SINONIMOS_ITEM = {
+        OITAVADA: 'OTV', OITAVADO: 'OTV', OITAVADAS: 'OTV', OIT: 'OTV', OTV: 'OTV',
+        RETANGULAR: 'RETANGULAR', RET: 'RETANGULAR', RETANG: 'RETANGULAR',
+        QUADRADA: 'QUADRADA', QUAD: 'QUADRADA',
+        SMART: 'SMART', SMT: 'SMART',
+        MALETA: 'MALETA', MAL: 'MALETA',
+        ALCA: 'ALCA',
+        BOLO: 'BOLO', BOLOS: 'BOLO',
+        BALDE: 'BALDE', BALDES: 'BALDE',
+        CALZONE: 'CALZONE', CALZONES: 'CALZONE',
+        COMBO: 'COMBO', COMBOS: 'COMBO',
+        FATIA: 'FATIA', FATIAS: 'FATIA',
+        STUFFED: 'STUFFED',
+        METRO: 'METRO',
+        CESTA: 'CESTA', BASICA: 'BASICA',
+        ORBI: 'ORBI',
+        BIG: 'BIG',
+        PERSONALIZADA: 'PERSONALIZADA', PERSONALIZADO: 'PERSONALIZADA', PERSONALIZADAS: 'PERSONALIZADA',
+        PERSONALIZACAO: 'PERSONALIZADA', PERSON: 'PERSONALIZADA', PERS: 'PERSONALIZADA',
+        IMPRESSA: 'PERSONALIZADA', IMPRESSO: 'PERSONALIZADA',
+        LISA: 'LISA', LISO: 'LISA', LISAS: 'LISA',
+        OFFSET: 'OFFSET',
+        BRANCA: 'BRANCA', BRANCO: 'BRANCA', BRANCAS: 'BRANCA', BR: 'BRANCA', BCA: 'BRANCA', BRA: 'BRANCA',
+        PARDA: 'PARDA', PARDO: 'PARDA', PARDAS: 'PARDA', PDA: 'PARDA', KRAFT: 'PARDA',
+        SEPARADA: 'SEPARADA', SEPARADO: 'SEPARADA', SEPARADAS: 'SEPARADA', SEP: 'SEPARADA'
+    };
+
+    const PADROES_TAMANHO = [
+        /\b(N(?:20|25|26|30|35|36|40|45|\d{2,3}))\b/,
+        /\b(\d{4,6})\b/,                          // Códigos ORBI: 2670, 15613, 21887...
+        /\b(\d+(?:,\d+)?L)\b/,                    // 1,5L, 1L
+        /\b(PP[1-3])\b/,                          // PP1, PP2, PP3
+        /\b(PP|GG|MINI)\b/,                       // PP, GG, MINI
+        /\b([ABCG]\d)\b/,                         // A1, B1-B4, C1/C4/C5, G1/G3-G7
+        /\b(L[1-2])\b/,                           // L1, L2
+        /\b(0[1-5])\b/,                           // 01, 03, 04, 05
+        /\b(E1)\b/,                               // E1
+        /\b(\d+CM|\d+MM)\b/,                      // 70CM
+        /\b([PMGC])\b/                            // P, M, G, C (Maleta C)
+    ];
+
+    const TAMANHOS_PIZZA_CM = new Set(['20CM', '25CM', '26CM', '30CM', '35CM', '36CM', '40CM', '45CM']);
+
+    const extrairTamanhoItem = (semCoresClean) => {
+        // Desempate específico para CX 70CM E1 70 cm vs CX 70CM E1 E1
+        if (/\b70CM\b/.test(semCoresClean) && /\bE1\b/.test(semCoresClean)) {
+            const qtdE1 = (semCoresClean.match(/\bE1\b/g) || []).length;
+            const qtd70 = (semCoresClean.match(/\b70CM\b/g) || []).length;
+            if (qtdE1 >= 2) return 'E1';
+            if (qtd70 >= 2) return '70CM';
+            return '70CM';
+        }
+
+        for (const regex of PADROES_TAMANHO) {
+            const m = semCoresClean.match(regex);
+            if (m) {
+                const val = m[1].replace(/\s+/g, '');
+                if (TAMANHOS_PIZZA_CM.has(val)) {
+                    return 'N' + val.replace('CM', '');
+                }
+                return val;
+            }
+        }
+        return null;
+    };
+
+    const prepararItem = (texto) => {
+        const base = normalizar(texto)
+            .replace(/\b(PERSON|PERS|OIT|RET|QUAD|SEP|CONJ|CX|MAL)\./g, '$1 ')
+            .replace(/OFF\s*-\s*SET|OFF\s+SET/g, 'OFFSET')
+            .replace(/(\d)\.(\d)\s*L\b/g, '$1,$2L')
+            .replace(/(\d+(?:,\d+)?)\s+L\b/g, '$1L')
+            .replace(/(\d+)\s+CM\b/g, '$1CM')
+            .replace(/(\d+)\s+MM\b/g, '$1MM');
+
+        const isOffset = /\bOFFSET\b/.test(base);
+        const temCores = /\b\d+\s*COR(ES)?\b/.test(base);
+
+        let personalizacao = null;
+        if (isOffset) personalizacao = 'OFFSET';
+        else if (/\b(PERSONALIZAD[AO]S?|PERSONALIZACAO|PERSON|PERS|IMPRESS[AO]S?)\b/.test(base) || temCores) {
+            personalizacao = 'PERSONALIZADA';
+        } else if (/\bLIS[AO]S?\b/.test(base)) {
+            personalizacao = 'LISA';
+        }
+
+        let material = null;
+        if (isOffset) material = 'BRANCA';
+        else if (/\b(BRANC[AO]S?|BR|BCA|BRA)\b/.test(base)) material = 'BRANCA';
+        else if (/\b(PARD[AO]S?|PDA|KRAFT)\b/.test(base)) material = 'PARDA';
+
+        const separada = /\b(SEPARAD[AO]S?|SEP)\b/.test(base);
+
+        const semCores = base
+            .replace(/\bCOM\s+\d+\s*COR(ES)?\b/g, ' ')
+            .replace(/\b\d+\s*COR(ES)?\b/g, ' ')
+            .replace(/[^A-Z0-9,\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        // Colapsa prefixos duplicados: "MALETA G G1" -> "MALETA G1", "MALETA C C" -> "MALETA C", "L L1" -> "L1"
+        const semCoresClean = semCores.replace(/\b([ABCGL])\s+(\1\d*)\b/g, '$2');
+
+        const tamanho = extrairTamanhoItem(semCoresClean);
+
+        const tokens = new Set();
+        semCoresClean.split(/\s+/).forEach(w => {
+            if (!w) return;
+            const canon = MAPA_SINONIMOS_ITEM[w] || w;
+            if (!STOPWORDS_CATALOGO.has(canon)) {
+                tokens.add(canon);
+            }
+        });
+
+        if (material) tokens.add(material);
+        if (personalizacao) tokens.add(personalizacao);
+        if (tamanho) tokens.add(tamanho);
+        if (separada) tokens.add('SEPARADA');
+
+        // Remove o token sobressalente no par 70CM / E1 após desempate
+        if (tamanho === '70CM' && /\b70CM\b/.test(base) && /\bE1\b/.test(base)) {
+            tokens.delete('E1');
+        } else if (tamanho === 'E1' && /\b70CM\b/.test(base) && /\bE1\b/.test(base)) {
+            tokens.delete('70CM');
+        }
+
+        const atributosFixos = new Set([tamanho, material, personalizacao, separada ? 'SEPARADA' : null].filter(Boolean));
+        const modelTokens = new Set([...tokens].filter(t => !atributosFixos.has(t)));
+
+        return {
+            nomeOriginal: texto,
+            base,
+            tamanho,
+            material,
+            personalizacao,
+            separada,
+            tokens,
+            modelTokens
+        };
+    };
+
+    const encontrarMelhorItemCatalogo = (descricaoPdf, catalogoPreparado) => {
+        const pdfInfo = prepararItem(descricaoPdf);
+
+        const exato = catalogoPreparado.find(c => c.base === pdfInfo.base);
+        if (exato) return exato.nomeOriginal;
+
+        let melhor = null;
+        let melhorScore = 0;
+
+        for (const cat of catalogoPreparado) {
+            if (pdfInfo.tamanho && cat.tamanho && pdfInfo.tamanho !== cat.tamanho) continue;
+            if (pdfInfo.material && cat.material && pdfInfo.material !== cat.material) continue;
+            if (pdfInfo.personalizacao && cat.personalizacao && pdfInfo.personalizacao !== cat.personalizacao) continue;
+            if (pdfInfo.separada !== cat.separada) continue;
+
+            if (pdfInfo.modelTokens.size > 0 && cat.modelTokens.size > 0) {
+                const temModeloEmComum = [...pdfInfo.modelTokens].some(t => cat.modelTokens.has(t));
+                if (!temModeloEmComum) continue;
+            }
+
+            let intersecao = 0;
+            pdfInfo.tokens.forEach(t => { if (cat.tokens.has(t)) intersecao++; });
+            if (intersecao === 0) continue;
+
+            let score = (2 * intersecao) / (pdfInfo.tokens.size + cat.tokens.size);
+
+            if (pdfInfo.tamanho && cat.tamanho && pdfInfo.tamanho === cat.tamanho) score += 0.25;
+            if (pdfInfo.material && cat.material && pdfInfo.material === cat.material) score += 0.1;
+            if (pdfInfo.personalizacao && cat.personalizacao && pdfInfo.personalizacao === cat.personalizacao) score += 0.1;
+            if ((pdfInfo.tamanho && !cat.tamanho) || (!pdfInfo.tamanho && cat.tamanho)) score -= 0.45;
+
+            if (score > melhorScore) {
+                melhorScore = score;
+                melhor = cat;
+            }
+        }
+
+        return (melhor && melhorScore >= 0.5) ? melhor.nomeOriginal : descricaoPdf;
+    };
+    try {
+        const [clientesDB] = await db.promise().query("SELECT nome, link_endereco, coordenadas FROM clientes_historico");
+        const clientesPreparados = clientesDB
+            .filter(c => c.nome && c.nome.trim() !== '')
+            .map(c => ({ raw: c, info: prepararCliente(c.nome) }));
+
+        const [catalogoDB] = await db.promise().query("SELECT nome FROM itens_catalogo");
+        const catalogoPreparado = catalogoDB
+            .filter(i => i.nome && i.nome.trim() !== '')
+            .map(i => prepararItem(i.nome.trim()));
+
+        const pedidosExtraidos = [];
+
+        for (const file of req.files) {
+            const textoBruto = await extrairTextoPdf(file.buffer);
+            const texto = textoBruto.replace(/\r/g, '');
+
+            // 1. Número da Proposta/Pedido
+            const matchNum = texto.match(/(?:Proposta|Pedido)\s*N[º°o]?\s*(\d+(?:\/\d+)?)/i);
+            const numeroProposta = matchNum ? matchNum[1] : null;
+
+            // 2. Cliente (linha logo abaixo de "Informações do Cliente") + match por similaridade
+            let clienteNomePdf = '';
+            const matchCli = texto.match(/Informa[cç][oõ]es do Cliente\s*\n+\s*([^\n]+)/i);
+            if (matchCli) {
+                clienteNomePdf = matchCli[1]
+                    .replace(/\s*(Endere[cç]o|Contato|CPF|CNPJ)\s*:.*$/i, '')
+                    .trim();
+            }
+
+            const clienteMatch = encontrarMelhorCliente(clienteNomePdf, clientesPreparados);
+
+            // 3. Valor a Receber = coluna 2 (2ª parcela) da seção Vencimentos; se não existir, fica vazio
+            let valorAberto = '';
+            const matchVenc = texto.match(/Vencimentos[\s\S]*?(?=Outras Informa[cç][oõ]es|Local de Entrega|Gerado em|$)/i);
+            if (matchVenc) {
+                const matchLinhaValor = matchVenc[0].match(/Valor(?:\s*\(R\$\))?([\s\S]*)/i);
+                if (matchLinhaValor) {
+                    const valoresParcelas = matchLinhaValor[1].match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || [];
+                    if (valoresParcelas.length >= 2) {
+                        valorAberto = valoresParcelas[1];
+                    }
+                }
+            }
+
+            // 4. Itens da Proposta/Pedido + Quant. (resiliente a colunas com ou sem espaço)
+            const itens = [];
+            const matchBloco = texto.match(/Itens\s+(?:da Proposta|do Pedido)([\s\S]*?)(?:Subtotal\s*:|Total\s*:|Vencimentos)/i);
+
+            if (matchBloco) {
+                const bloco = matchBloco[1];
+                const linhas = bloco.split('\n').map(l => l.trim()).filter(Boolean);
+
+                const UNIDADES = 'UN|CX|PC|PÇ|KG|MT|PCT|FD|RL|MIL|CT|JG|KIT';
+                // Aceita código com ou sem espaço antes da descrição, e unidade colada no preço unitário
+                const regexLinhaComNcm = new RegExp(
+                    `^([A-Z]{2,5}\\d{2,10}|[A-Z0-9._-]{2,20})\\s*(.+?)\\s*\\d{4}\\.\\d{2}\\.\\d{2}\\s*(\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?)\\s*(?:${UNIDADES})(?=\\s|\\d|$)`,
+                    'i'
+                );
+                const regexLinhaSemNcm = new RegExp(
+                    `^([A-Z]{2,5}\\d{2,10}|[A-Z0-9._-]{2,20})\\s*(.+?)\\s+(\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?)\\s*(?:${UNIDADES})\\s*\\d{1,3}(?:\\.\\d{3})*,\\d{2,4}\\s*\\d{1,3}(?:\\.\\d{3})*,\\d{2}$`,
+                    'i'
+                );
+
+                for (const linha of linhas) {
+                    if (/^C[oó]digo/i.test(linha)) continue;
+
+                    const m = linha.match(regexLinhaComNcm) || linha.match(regexLinhaSemNcm);
+                    if (m) {
+                        const descricaoPdf = m[2].replace(/\s+/g, ' ').trim();
+                        const qtd = Math.round(parseNumeroBr(m[3]));
+                        if (descricaoPdf && qtd > 0) {
+                            const nomeCatalogo = encontrarMelhorItemCatalogo(descricaoPdf, catalogoPreparado);
+                            itens.push({ nome: nomeCatalogo, descricaoPdf, qtd });
+                        }
+                    }
+                }
+
+                // Fallback caso o PDF quebre código/descrição/NCM/quantidade em linhas separadas
+                if (itens.length === 0) {
+                    const blocoLimpo = bloco
+                        .replace(/C[oó]digo[\s\S]*?Valor\s*Total\s*\(R\$\)/i, '')
+                        .replace(/\n+/g, ' ')
+                        .replace(/\s+/g, ' ');
+
+                    const regexGlobal = new RegExp(
+                        `\\b(PRD[A-Z0-9._-]+|[A-Z]{2,5}\\d{3,10})\\s*(.+?)\\s*\\d{4}\\.\\d{2}\\.\\d{2}\\s*(\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?)\\s*(?:${UNIDADES})(?=\\s|\\d|$)`,
+                        'gi'
+                    );
+                    let m;
+                    while ((m = regexGlobal.exec(blocoLimpo)) !== null) {
+                        const descricaoPdf = m[2].replace(/\s+/g, ' ').trim();
+                        const qtd = Math.round(parseNumeroBr(m[3]));
+                        if (descricaoPdf && qtd > 0) {
+                            const nomeCatalogo = encontrarMelhorItemCatalogo(descricaoPdf, catalogoPreparado);
+                            itens.push({ nome: nomeCatalogo, descricaoPdf, qtd });
+                        }
+                    }
+                }
+            }
+
+            console.log(`[LER PDF CADERNO] ${file.originalname} | Cliente PDF: "${clienteNomePdf}" -> DB: "${clienteMatch ? clienteMatch.nome : 'SEM MATCH'}" | Valor Col2: "${valorAberto}" | Itens: ${itens.length}`);
+            itens.forEach((it, idx) => {
+                console.log(`   Item ${idx + 1}: PDF="${it.descricaoPdf}" -> Catálogo="${it.nome}" | Qtd=${it.qtd}`);
+            });
+
+            pedidosExtraidos.push({
+                arquivo: file.originalname,
+                proposta: numeroProposta,
+                cliente: clienteMatch ? clienteMatch.nome : clienteNomePdf,
+                link_endereco: clienteMatch ? (clienteMatch.link_endereco || '') : '',
+                coordenadas: clienteMatch ? (clienteMatch.coordenadas || '') : '',
+                valor_aberto: valorAberto,
+                itens: itens.map(({ nome, qtd }) => ({ nome, qtd }))
+            });
+        }
+
+        res.json({ success: true, pedidos: pedidosExtraidos });
+    } catch (error) {
+        console.error("[ERRO LER PDF CADERNO]:", error);
+        res.status(500).json({ success: false, message: "Não foi possível ler o PDF enviado." });
     }
 });
 

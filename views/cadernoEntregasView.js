@@ -769,7 +769,18 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
               </div>
             </div>
 
-            <div class="mb-4 pt-3 border-top border-custom">
+            <div class="mb-3 pt-3 border-top border-custom">
+              <label class="form-label text-white fw-bold mb-2"><i class="fa-solid fa-layer-group text-accent me-1"></i> Tipo de Relatório</label>
+              <div class="btn-group w-100 shadow-sm" role="group">
+                <input type="radio" class="btn-check" name="tipoRelatorioCaderno" id="radioRelRotas" value="rotas" checked onchange="alternarTipoRelatorioCaderno('rotas')">
+                <label class="btn btn-sm btn-outline-success fw-bold" for="radioRelRotas"><i class="fa-solid fa-route me-1"></i> Rotas (Geral)</label>
+
+                <input type="radio" class="btn-check" name="tipoRelatorioCaderno" id="radioRelRanking" value="ranking" onchange="alternarTipoRelatorioCaderno('ranking')">
+                <label class="btn btn-sm btn-outline-success fw-bold" for="radioRelRanking"><i class="fa-solid fa-trophy me-1"></i> Ranking de Caixas</label>
+              </div>
+            </div>
+
+            <div id="secRelatorioRotas" class="mb-4 pt-2">
               <label class="form-label text-white fw-bold mb-3"><i class="fa-solid fa-table-columns text-accent me-1"></i> Selecione as Colunas Desejadas</label>
               <div class="row g-2">
                  <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-col-caderno border-secondary" type="checkbox" value="id" id="chkColId" checked><label class="form-check-label text-white-50 small" for="chkColId">ID do Caderno</label></div></div>
@@ -782,6 +793,42 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                  <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-col-caderno border-secondary" type="checkbox" value="qtd_itens" id="chkColQtdItens" checked><label class="form-check-label text-white-50 small" for="chkColQtdItens">Soma Total de Itens</label></div></div>
               </div>
             </div>
+
+            <div id="secRelatorioRanking" class="mb-4 pt-2" style="display: none;">
+              <label class="form-label text-white fw-bold mb-2"><i class="fa-solid fa-filter text-accent me-1"></i> Filtros Opcionais do Ranking</label>
+              <div class="row g-2 mb-3">
+                <div class="col-12 col-sm-4">
+                  <label class="form-label text-white-50 small mb-1" for="rankingFiltroTipoCaixa">Tipo:</label>
+                  <select id="rankingFiltroTipoCaixa" class="form-select form-select-sm shadow-sm">
+                    <option value="">Todos</option>
+                    <option value="Conjugada">Conjugada</option>
+                    <option value="Separada">Separada</option>
+                  </select>
+                </div>
+                <div class="col-12 col-sm-4">
+                  <label class="form-label text-white-50 small mb-1" for="rankingFiltroMaterial">Material:</label>
+                  <select id="rankingFiltroMaterial" class="form-select form-select-sm shadow-sm">
+                    <option value="">Todos</option>
+                    <option value="Branca">Branca</option>
+                    <option value="Parda">Parda</option>
+                  </select>
+                </div>
+                <div class="col-12 col-sm-4">
+                  <label class="form-label text-white-50 small mb-1" for="rankingFiltroTipo">Personalização:</label>
+                  <select id="rankingFiltroTipo" class="form-select form-select-sm shadow-sm">
+                    <option value="">Todos</option>
+                    <option value="Personalizada">Personalizada</option>
+                    <option value="Offset">Offset</option>
+                    <option value="Lisa">Lisa</option>
+                  </select>
+                </div>
+              </div>
+              <div class="p-2 rounded bg-custom-darker border border-custom text-white-50" style="font-size: 0.72rem; line-height: 1.45;">
+                <i class="fa-solid fa-circle-info text-accent me-1"></i>
+                Gera o ranking extraído dos itens entregues no período com <strong class="text-white">Modelo da Caixa</strong>, <strong class="text-white">Tipo (Conjugada/Separada)</strong>, <strong class="text-white">Material</strong>, <strong class="text-white">Personalização (Personalizada/Offset/Lisa)</strong>, <strong class="text-white">Quantidade</strong> e aba de resumo consolidado.
+              </div>
+            </div>
+
             <button type="button" onclick="baixarRelatorioCadernos()" class="btn btn-sm btn-success w-100 fw-bold shadow-sm"><i class="fa-solid fa-download me-1"></i> Gerar Planilha</button>
           </div>
         </div>
@@ -870,9 +917,15 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
               </div>
             </div>
 
-            <div class="d-flex justify-content-between align-items-end mb-2 border-bottom border-custom pb-2">
+            <div class="d-flex justify-content-between align-items-end mb-2 border-bottom border-custom pb-2 flex-wrap gap-2">
                 <h6 class="fw-bold text-white mb-0" style="font-size: 0.8rem;"><i class="fa-solid fa-route me-1 text-accent"></i> Locais de Entrega</h6>
-                <button type="button" class="btn btn-sm btn-outline-primary fw-bold px-3 py-1 shadow-sm" style="font-size: 0.75rem;" onclick="addEntregaDinamica('containerEntregas')"><i class="fa-solid fa-plus me-1"></i> Adicionar Local</button>
+                <div class="d-flex gap-2">
+                    <input type="file" id="inputPdfPedidoCaderno" accept="application/pdf,.pdf" multiple class="d-none" onchange="importarPdfParaCaderno(this, 'containerEntregas')">
+                    <button type="button" class="btn btn-sm btn-outline-warning fw-bold px-3 py-1 shadow-sm" style="font-size: 0.75rem;" onclick="document.getElementById('inputPdfPedidoCaderno').click()" title="Preencher automaticamente usando o PDF da proposta/pedido">
+                        <i class="fa-solid fa-file-pdf me-1"></i> Importar PDF
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold px-3 py-1 shadow-sm" style="font-size: 0.75rem;" onclick="addEntregaDinamica('containerEntregas')"><i class="fa-solid fa-plus me-1"></i> Adicionar Local</button>
+                </div>
             </div>
 
             <div id="containerEntregas" class="pt-2 pb-2 px-1 container-entregas-dinamico">
@@ -1104,30 +1157,64 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
           tourAtivo = false;
       };
 
-      // ==========================================
+     // ==========================================
       // LÓGICA DE EXPORTAÇÃO EXCEL
       // ==========================================
-      function baixarRelatorioCadernos() {
-          const colsMarcadas = Array.from(document.querySelectorAll('.chk-col-caderno:checked')).map(cb => cb.value).join(',');
-          
-          if (!colsMarcadas) {
-              mostrarToast('erro', 'Atenção', 'Selecione pelo menos uma coluna para exportar no relatório.');
-              return;
+      function alternarTipoRelatorioCaderno(tipo) {
+          const secRotas = document.getElementById('secRelatorioRotas');
+          const secRanking = document.getElementById('secRelatorioRanking');
+          if (!secRotas || !secRanking) return;
+
+          if (tipo === 'ranking') {
+              secRotas.style.display = 'none';
+              secRanking.style.display = 'block';
+          } else {
+              secRotas.style.display = 'block';
+              secRanking.style.display = 'none';
           }
-          
+      }
+
+      function baixarRelatorioCadernos() {
+          const tipoSelecionado = document.querySelector('input[name="tipoRelatorioCaderno"]:checked')?.value || 'rotas';
           const dataInicio = document.getElementById('relatorioDataInicio').value;
           const dataFim = document.getElementById('relatorioDataFim').value;
 
-          let url = \`/exportar/caderno-entregas?cols=\${colsMarcadas}\`;
-          if (dataInicio) url += \`&data_inicio=\${dataInicio}\`;
-          if (dataFim) url += \`&data_fim=\${dataFim}\`;
+          let url = '';
+          let msgToast = '';
+
+          if (tipoSelecionado === 'ranking') {
+              const params = new URLSearchParams();
+              if (dataInicio) params.append('data_inicio', dataInicio);
+              if (dataFim) params.append('data_fim', dataFim);
+
+              const mat = document.getElementById('rankingFiltroMaterial')?.value || '';
+              const tipoPers = document.getElementById('rankingFiltroTipo')?.value || '';
+              const tipoCaixa = document.getElementById('rankingFiltroTipoCaixa')?.value || '';
+              if (mat) params.append('material', mat);
+              if (tipoPers) params.append('tipo', tipoPers);
+              if (tipoCaixa) params.append('tipo_caixa', tipoCaixa);
+
+              const qs = params.toString();
+              url = '/caderno-entregas/relatorio-caixas' + (qs ? '?' + qs : '');
+              msgToast = 'O relatório de Ranking de Caixas está sendo gerado.';
+          } else {
+              const colsMarcadas = Array.from(document.querySelectorAll('.chk-col-caderno:checked')).map(cb => cb.value).join(',');
+              if (!colsMarcadas) {
+                  mostrarToast('erro', 'Atenção', 'Selecione pelo menos uma coluna para exportar no relatório.');
+                  return;
+              }
+              url = \`/exportar/caderno-entregas?cols=\${colsMarcadas}\`;
+              if (dataInicio) url += \`&data_inicio=\${dataInicio}\`;
+              if (dataFim) url += \`&data_fim=\${dataFim}\`;
+              msgToast = 'A sua planilha com as colunas selecionadas está sendo gerada.';
+          }
 
           window.open(url, '_blank');
 
           const modalRelatorio = bootstrap.Modal.getInstance(document.getElementById('modalRelatorioCadernos'));
           if (modalRelatorio) modalRelatorio.hide();
-          
-          mostrarToast('sucesso', 'Download Iniciado!', 'A sua planilha com as colunas selecionadas está sendo gerada.');
+
+          mostrarToast('sucesso', 'Download Iniciado!', msgToast);
       }
 
       // =======================================================================
@@ -1902,6 +1989,106 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                   container.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
               }
           }, 50);
+      }
+
+      async function importarPdfParaCaderno(inputEl, containerId) {
+          if (!inputEl.files || inputEl.files.length === 0) return;
+
+          const container = document.getElementById(containerId);
+          if (!container) return;
+
+          const formData = new FormData();
+          for (let i = 0; i < inputEl.files.length; i++) {
+              formData.append('pdfs', inputEl.files[i]);
+          }
+
+          mostrarSpinnerLocal('modalNovoBody', 'Lendo PDF...');
+
+          try {
+              const response = await fetch('/caderno-entregas/ler-pdf', {
+                  method: 'POST',
+                  body: formData
+              });
+              const data = await response.json();
+
+              if (!response.ok || !data.success) {
+                  mostrarToast('erro', 'Erro na Leitura', data.message || 'Falha ao ler o PDF.');
+                  return;
+              }
+
+              const pedidos = data.pedidos || [];
+              if (pedidos.length === 0) {
+                  mostrarToast('erro', 'Aviso', 'Nenhuma informação de pedido foi encontrada no PDF.');
+                  return;
+              }
+
+              pedidos.forEach(pedido => {
+                  // Reutiliza um bloco vazio se houver; caso contrário, cria um novo local
+                  let cardAlvo = Array.from(container.querySelectorAll('.entrega-item')).find(el => {
+                      const cliInput = el.querySelector('.client-input');
+                      return cliInput && cliInput.value.trim() === '';
+                  });
+
+                  if (!cardAlvo) {
+                      addEntregaDinamica(containerId);
+                      cardAlvo = container.lastElementChild;
+                  }
+
+                  const cliInput = cardAlvo.querySelector('.client-input');
+                  const linkInput = cardAlvo.querySelector('.link-maps-input');
+                  const coordInput = cardAlvo.querySelector('.coord-input');
+                  const valorInput = cardAlvo.querySelector('.mask-moeda');
+                  const subItensContainer = cardAlvo.querySelector('.sub-itens-container');
+
+                  if (cliInput && pedido.cliente) {
+                      cliInput.value = pedido.cliente;
+                  }
+
+                  // Preenche Link/Coordenadas vindos do banco ou do dicionário local
+                  const infoLocal = pedido.cliente && dictClientes[pedido.cliente] ? dictClientes[pedido.cliente] : null;
+                  if (linkInput) linkInput.value = pedido.link_endereco || (infoLocal ? infoLocal.link : '') || '';
+                  if (coordInput) coordInput.value = pedido.coordenadas || (infoLocal ? infoLocal.coord : '') || '';
+                  if (valorInput) valorInput.value = pedido.valor_aberto || '';
+
+                  // Preenche as linhas de itens do pedido
+                  if (subItensContainer && Array.isArray(pedido.itens) && pedido.itens.length > 0) {
+                      subItensContainer.innerHTML = '';
+                      pedido.itens.forEach(item => {
+                          const rowHtml = \`
+                              <div class="row g-1 mb-1 sub-item-row">
+                                  <div class="col-8">
+                                      <div class="autocomplete-container">
+                                          <input type="text" class="form-control form-control-sm sub-item-nome shadow-sm" placeholder="Item do Pedido" oninput="handleItemInput(event, this)" onclick="handleItemInput(event, this)" required autocomplete="off">
+                                          <div class="autocomplete-dropdown shadow-sm" style="display:none;"></div>
+                                      </div>
+                                  </div>
+                                  <div class="col-3">
+                                      <input type="number" class="form-control form-control-sm sub-item-qtd shadow-sm" placeholder="Qtd" required>
+                                  </div>
+                                  <div class="col-1 text-end">
+                                      <button type="button" class="btn btn-sm text-danger p-0 mt-1 shadow-sm" onclick="this.closest('.sub-item-row').remove();"><i class="fa-solid fa-minus-circle"></i></button>
+                                  </div>
+                              </div>
+                          \`;
+                          subItensContainer.insertAdjacentHTML('beforeend', rowHtml);
+                          const novaRow = subItensContainer.lastElementChild;
+                          novaRow.querySelector('.sub-item-nome').value = item.nome;
+                          novaRow.querySelector('.sub-item-qtd').value = item.qtd;
+                      });
+                  }
+              });
+
+              const msg = pedidos.length === 1
+                  ? \`Pedido preenchido automaticamente (\${pedidos[0].cliente || pedidos[0].arquivo}).\`
+                  : \`\${pedidos.length} pedidos preenchidos automaticamente!\`;
+              mostrarToast('sucesso', 'PDF Importado!', msg);
+          } catch (err) {
+              console.error('Erro ao importar PDF:', err);
+              mostrarToast('erro', 'Falha de Conexão', 'Não foi possível processar o arquivo PDF.');
+          } finally {
+              inputEl.value = '';
+              ocultarSpinnerLocal('modalNovoBody');
+          }
       }
 
       function addSubItemLinha(btn) {

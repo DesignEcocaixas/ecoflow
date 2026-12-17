@@ -94,17 +94,71 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
 
     const gerenciarSessoes = app.get("gerenciarSessoes");
     if (gerenciarSessoes && detalhes && detalhes.usuario && !["Omie", "Sistema"].includes(detalhes.usuario)) {
-        const mapaAcaoKanban = {
-            CRIADO: "Criou card no Kanban",
-            MOVIDO: "Moveu card no Kanban",
-            ECOFLOW_ATUALIZADO: "Editou card no Kanban",
-            ATUALIZADO: "Editou card no Kanban",
-            TRANSFERIDO: "Transferiu card no Kanban",
-            EXCLUIDO: "Excluiu card no Kanban"
-        };
-        const labelAcao = mapaAcaoKanban[tipo] || `Ação no Kanban (${tipo})`;
-        const detalheTitulo = detalhes.titulo ? `: "${detalhes.titulo}"` : "";
-        gerenciarSessoes.atualizarPorNomeUsuario(detalhes.usuario, `${labelAcao}${detalheTitulo}`, "Kanban");
+        const titulo = detalhes.titulo ? `"${detalhes.titulo}"` : (detalhes.card_id ? `#${detalhes.card_id}` : "um card");
+        let acaoLiteral = null;
+
+        if (tipo === "CRIADO") {
+            const colDestino = detalhes.coluna_nome ? ` na coluna "${detalhes.coluna_nome}"` : "";
+            acaoLiteral = `Adicionou o card ${titulo}${colDestino}`;
+        } else if (tipo === "MOVIDO") {
+            const colOrigem = detalhes.coluna_origem && detalhes.coluna_origem.nome ? `"${detalhes.coluna_origem.nome}"` : null;
+            const colDestino = detalhes.coluna_destino && (detalhes.coluna_destino.nome || detalhes.coluna_destino.id)
+                ? `"${detalhes.coluna_destino.nome || detalhes.coluna_destino.id}"`
+                : "outra coluna";
+            acaoLiteral = colOrigem
+                ? `Moveu o card ${titulo} de ${colOrigem} para ${colDestino}`
+                : `Moveu o card ${titulo} para ${colDestino}`;
+        } else if (tipo === "TRANSFERIDO") {
+            // Se for remoção visual silenciosa, não sobrescreve o texto detalhado gravado na rota de transferência
+            if (!detalhes.silencioso) {
+                const destCol = detalhes.destino && detalhes.destino.coluna ? detalhes.destino.coluna : null;
+                const destEsp = detalhes.destino && detalhes.destino.espaco ? detalhes.destino.espaco : null;
+                acaoLiteral = (destEsp && destCol)
+                    ? `Transferiu o card ${titulo} para ${destEsp} (${destCol})`
+                    : `Transferiu o card ${titulo} para outro workspace`;
+            }
+        } else if (tipo === "EXCLUIDO") {
+            const colOrigem = detalhes.coluna_nome ? ` da coluna "${detalhes.coluna_nome}"` : "";
+            acaoLiteral = `Excluiu o card ${titulo}${colOrigem}`;
+        } else if (tipo === "ECOFLOW_ATUALIZADO" || tipo === "ATUALIZADO") {
+            const detalhesEdicao = [];
+            const partes = detalhes.auditoria_observacao && Array.isArray(detalhes.auditoria_observacao.partes_alteradas)
+                ? detalhes.auditoria_observacao.partes_alteradas
+                : [];
+
+            partes.forEach(p => {
+                if (p.parte === "item_checkbox") {
+                    const acaoCheck = p.depois === "concluído" ? "concluiu item" : "desmarcou item";
+                    const nomeItem = p.item ? ` "${String(p.item).slice(0, 40)}"` : "";
+                    detalhesEdicao.push(`${acaoCheck}${nomeItem}`);
+                } else if (p.parte === "item_texto_ou_quantidade") {
+                    detalhesEdicao.push("alterou item/quantidade na observação");
+                } else if (p.parte === "observacao_geral") {
+                    detalhesEdicao.push("alterou a observação geral");
+                } else if (p.parte === "item_adicionado") {
+                    detalhesEdicao.push("adicionou item na observação");
+                } else if (p.parte === "item_removido") {
+                    detalhesEdicao.push("removeu item da observação");
+                } else if (p.parte === "texto_livre_ou_formatacao") {
+                    detalhesEdicao.push("editou a observação");
+                }
+            });
+
+            if (Array.isArray(detalhes.outros_campos_alterados) && detalhes.outros_campos_alterados.length > 0) {
+                detalhesEdicao.push(`alterou ${detalhes.outros_campos_alterados.join(", ")}`);
+            }
+
+            const unicos = Array.from(new Set(detalhesEdicao));
+            acaoLiteral = unicos.length > 0
+                ? `Editou o card ${titulo} (${unicos.slice(0, 2).join("; ")})`
+                : `Editou o card ${titulo}`;
+        } else {
+            acaoLiteral = `Atualizou o card ${titulo}`;
+        }
+
+        if (acaoLiteral) {
+            gerenciarSessoes.atualizarPorNomeUsuario(detalhes.usuario, acaoLiteral, "Kanban");
+        }
     }
 };
 app.set("registrarRastreioCard", registrarRastreioCard);
@@ -413,35 +467,119 @@ function resolverModuloPorRota(caminho) {
     return null;
 }
 
+function extrairIdentificadorReq(req) {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const camposPrioritarios = [
+        "titulo_notificacao", "titulo", "nome", "cliente", "cliente_nome",
+        "modelo", "motorista", "veiculo", "placa", "fornecedor", "codigo", "descricao"
+    ];
+
+    for (const campo of camposPrioritarios) {
+        const val = body[campo];
+        if (typeof val === "string" && val.trim()) {
+            const limpo = val.trim().slice(0, 45);
+            return `"${limpo}"`;
+        }
+    }
+
+    const matchId = String(req.path || "").match(/\/(\d+)(?:\/|$)/);
+    if (matchId) return `#${matchId[1]}`;
+    return "";
+}
+
 function descreverAcaoHttp(req, modulo) {
     const p = String(req.path || "").toLowerCase();
     const m = String(req.method || "GET").toUpperCase();
+    const alvo = extrairIdentificadorReq(req);
+    const sufixoAlvo = alvo ? ` ${alvo}` : "";
 
-    if (m === "DELETE" || p.includes("/excluir") || p.includes("/deletar") || p.includes("/limpar")) {
-        return `Excluiu registro em ${modulo}`;
+    // Ações específicas conhecidas
+    if (p.includes("/caderno-entregas/ler-pdf")) {
+        return { texto: "Importou PDF(s) de pedido no Caderno de Entregas", tipo: "acao" };
+    }
+    if (p.includes("/caderno-entregas/relatorio-caixas")) {
+        return { texto: "Gerou relatório de Ranking de Caixas", tipo: "acao" };
+    }
+    if (p.includes("/kanban/relatorio")) {
+        return { texto: "Exportou relatório CSV do Kanban", tipo: "acao" };
+    }
+    if (p.includes("/kanban/colunas/exclusao-automatica")) {
+        return { texto: "Atualizou regras de exclusão automática das colunas no Kanban", tipo: "acao" };
+    }
+    if (p.includes("/kanban/anexos/") && m === "POST") {
+        return { texto: `Anexou arquivo(s) no card${sufixoAlvo}`, tipo: "acao" };
+    }
+    if (p.includes("/kanban/anexos/") && m === "DELETE") {
+        return { texto: `Excluiu anexo${sufixoAlvo} no Kanban`, tipo: "acao" };
+    }
+    if (p.includes("/notificacoes/global/nova")) {
+        return { texto: `Publicou novo aviso global${sufixoAlvo}`, tipo: "acao" };
+    }
+    if (p.includes("/notificacoes/global/editar")) {
+        return { texto: `Editou o aviso global${sufixoAlvo}`, tipo: "acao" };
+    }
+    if (p.includes("/notificacoes/global/deletar")) {
+        return { texto: `Excluiu o aviso global${sufixoAlvo}`, tipo: "acao" };
+    }
+    if (p.includes("/notificacoes/global/desativar")) {
+        return { texto: `Desativou o aviso global${sufixoAlvo}`, tipo: "acao" };
+    }
+    if (p.includes("/notificacoes/limpar")) {
+        return { texto: "Limpou todas as notificações", tipo: "acao" };
+    }
+    if (p.includes("/usuarios/meu-perfil")) {
+        return { texto: "Atualizou os dados do próprio perfil", tipo: "acao" };
+    }
+    if (p.includes("/espacos-trabalho/wallpaper/")) {
+        const removendo = req.body && req.body.clear === "1";
+        return { texto: removendo ? "Removeu o papel de parede do Workspace" : "Alterou o papel de parede do Workspace", tipo: "acao" };
+    }
+    if (p.includes("/espacos-trabalho/percas/")) {
+        const ativo = req.body && req.body.percas_ativo === "1";
+        return { texto: ativo ? "Ativou o controle de percas no Workspace" : "Desativou o controle de percas no Workspace", tipo: "acao" };
+    }
+
+    // Ações genéricas literais para qualquer módulo
+    if (m === "DELETE" || p.includes("/excluir") || p.includes("/deletar") || p.includes("/remover")) {
+        return { texto: `Excluiu${sufixoAlvo || " registro"} em ${modulo}`, tipo: "acao" };
+    }
+    if (p.includes("/limpar")) {
+        return { texto: `Executou limpeza${sufixoAlvo} em ${modulo}`, tipo: "acao" };
     }
     if (p.includes("/pdf") || p.includes("/exportar") || p.includes("/relatorio")) {
-        return `Gerou PDF/Relatório em ${modulo}`;
-    }
-    if (p.includes("/ler-pdf")) {
-        return `Importou PDF em ${modulo}`;
-    }
-    if (p.includes("/novo") || p.includes("/criar") || p.includes("/nova")) {
-        return `Cadastrou registro em ${modulo}`;
-    }
-    if (p.includes("/editar") || p.includes("/atualizar") || p.includes("/meu-perfil")) {
-        return `Editou registro em ${modulo}`;
+        return { texto: `Exportou PDF/Relatório${sufixoAlvo} em ${modulo}`, tipo: "acao" };
     }
     if (p.includes("/iniciar-rota")) {
-        return `Iniciou rota em ${modulo}`;
+        return { texto: `Iniciou rota${sufixoAlvo} em ${modulo}`, tipo: "acao" };
+    }
+    if (p.includes("/finalizar") || p.includes("/concluir")) {
+        return { texto: `Finalizou${sufixoAlvo || " item"} em ${modulo}`, tipo: "acao" };
     }
     if (p.includes("/transferir")) {
-        return `Transferiu card em ${modulo}`;
+        return { texto: `Transferiu card${sufixoAlvo} no Kanban`, tipo: "acao" };
+    }
+    if (m === "POST" && (p.includes("/novo") || p.includes("/criar") || p.includes("/nova") || p.includes("/adicionar"))) {
+        return { texto: `Adicionou${sufixoAlvo || " novo registro"} em ${modulo}`, tipo: "acao" };
+    }
+    if (m === "POST" && (p.includes("/editar") || p.includes("/atualizar"))) {
+        return { texto: `Editou${sufixoAlvo || " registro"} em ${modulo}`, tipo: "acao" };
     }
     if (m === "POST" || m === "PUT" || m === "PATCH") {
-        return `Salvou alterações em ${modulo}`;
+        return { texto: `Salvou${sufixoAlvo || " alterações"} em ${modulo}`, tipo: "acao" };
     }
-    return `Acessou ${modulo}`;
+
+    // Filtros em GET (sem confundir com flags de redirecionamento)
+    const q = req.query || {};
+    if (q.data_inicio || q.data_fim) {
+        const periodo = [q.data_inicio, q.data_fim].filter(Boolean).join(" a ");
+        return { texto: `Filtrou ${modulo} (${periodo})`, tipo: "acao" };
+    }
+    if (q.busca || q.pesquisa || q.search) {
+        const termo = String(q.busca || q.pesquisa || q.search).trim().slice(0, 35);
+        return { texto: `Pesquisou "${termo}" em ${modulo}`, tipo: "acao" };
+    }
+
+    return { texto: `Acessou ${modulo}`, tipo: "navegacao" };
 }
 
 function listarSessoesAtivas() {
@@ -471,6 +609,8 @@ const gerenciarSessoes = {
             loginEm: req.session.loginEm,
             ultimoModulo: "Início",
             ultimaAcao: "Fez login no sistema",
+            ultimaAcaoTipo: "acao",
+            ultimaAcaoEm: Date.now(),
             ultimaAtividade: agora
         });
         emitirAtualizacaoSessoes();
@@ -478,14 +618,16 @@ const gerenciarSessoes = {
 
     registrarAtividadeHttp(req) {
         if (!req.session || !req.session.user || !req.sessionID) return;
-        const agora = new Date().toISOString();
+        const agoraIso = new Date().toISOString();
+        const agoraMs = Date.now();
         const u = req.session.user;
-        if (!req.session.loginEm) req.session.loginEm = agora;
+        if (!req.session.loginEm) req.session.loginEm = agoraIso;
 
         const caminho = req.path || "";
         const rotaIgnorada =
             ROTAS_IGNORADAS_RASTREIO.some(r => caminho === r || caminho.startsWith(r + "/")) ||
-            (req.method === "GET" && caminho === "/notificacoes");
+            (req.method === "GET" && caminho === "/notificacoes") ||
+            caminho.includes("/top5-caixas");
 
         let atual = sessoesAtivas.get(req.sessionID);
         if (!atual) {
@@ -499,40 +641,78 @@ const gerenciarSessoes = {
                 loginEm: req.session.loginEm,
                 ultimoModulo: "Início",
                 ultimaAcao: "Sessão ativa",
-                ultimaAtividade: agora
+                ultimaAcaoTipo: "navegacao",
+                ultimaAcaoEm: agoraMs,
+                ultimaAtividade: agoraIso
             };
         } else {
             atual.nome = u.nome || atual.nome;
             atual.foto = u.foto || atual.foto;
             atual.tipo_usuario = u.tipo_usuario || atual.tipo_usuario;
-            atual.ultimaAtividade = agora;
+            atual.ultimaAtividade = agoraIso;
         }
+
+        let mudou = false;
 
         if (!rotaIgnorada) {
             const modulo = resolverModuloPorRota(caminho);
             if (modulo) {
-                atual.ultimoModulo = modulo;
-                atual.ultimaAcao = descreverAcaoHttp(req, modulo);
+                const { texto, tipo } = descreverAcaoHttp(req, modulo);
+                const mesmoModulo = atual.ultimoModulo === modulo;
+                const q = req.query || {};
+                const isRedirectPosAcao = Boolean(q.sucesso || q.editado || q.excluido || q.perfilEditado);
+                const isFetchBackground = req.xhr || req.headers["sec-fetch-dest"] === "empty";
+                const acaoRecenteNoMesmoModulo =
+                    mesmoModulo &&
+                    atual.ultimaAcaoTipo === "acao" &&
+                    (agoraMs - (atual.ultimaAcaoEm || 0) < 8000);
+
+                // Não sobrescreve uma ação literal com "Acessou..." por causa de redirect ou refetch no mesmo módulo
+                if (tipo === "navegacao" && mesmoModulo && (isRedirectPosAcao || isFetchBackground || acaoRecenteNoMesmoModulo)) {
+                    // Mantém a última ação literal preservada
+                } else {
+                    atual.ultimoModulo = modulo;
+                    atual.ultimaAcao = texto;
+                    atual.ultimaAcaoTipo = tipo;
+                    atual.ultimaAcaoEm = agoraMs;
+                    mudou = true;
+                }
             }
         }
 
         sessoesAtivas.set(req.sessionID, atual);
-        if (!rotaIgnorada) {
+        if (mudou) {
             emitirAtualizacaoSessoes();
         }
     },
 
+    atualizarPorSessao(sessionId, acao, modulo) {
+        if (!sessionId || !acao) return;
+        const atual = sessoesAtivas.get(sessionId);
+        if (!atual) return;
+        atual.ultimaAcao = acao;
+        if (modulo) atual.ultimoModulo = modulo;
+        atual.ultimaAcaoTipo = "acao";
+        atual.ultimaAcaoEm = Date.now();
+        atual.ultimaAtividade = new Date().toISOString();
+        sessoesAtivas.set(sessionId, atual);
+        emitirAtualizacaoSessoes();
+    },
+
     atualizarPorNomeUsuario(nomeUsuario, acao, modulo) {
-        if (!nomeUsuario) return;
+        if (!nomeUsuario || !acao) return;
         const alvo = String(nomeUsuario).trim().toLowerCase();
-        const agora = new Date().toISOString();
+        const agoraIso = new Date().toISOString();
+        const agoraMs = Date.now();
         let alterou = false;
 
         for (const [sid, s] of sessoesAtivas.entries()) {
             if (String(s.nome || "").trim().toLowerCase() === alvo) {
-                s.ultimaAcao = acao || s.ultimaAcao;
+                s.ultimaAcao = acao;
                 if (modulo) s.ultimoModulo = modulo;
-                s.ultimaAtividade = agora;
+                s.ultimaAcaoTipo = "acao";
+                s.ultimaAcaoEm = agoraMs;
+                s.ultimaAtividade = agoraIso;
                 sessoesAtivas.set(sid, s);
                 alterou = true;
             }
@@ -734,9 +914,13 @@ io.on("connection", (socket) => {
 
     // CRIAR NOVA ETIQUETA
     socket.on("nova_etiqueta", (dados) => {
+        const userPresenca = kanbanPresenca.get(socket.id);
         db.query("INSERT INTO kanban_etiquetas (espaco_id, nome, cor) VALUES (?, ?, ?)", 
         [dados.espaco_id, dados.nome, dados.cor], (err, result) => {
             if (!err) {
+                if (userPresenca && userPresenca.nome) {
+                    gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Adicionou a etiqueta "${dados.nome}" no Kanban`, "Kanban");
+                }
                 io.emit("nova_etiqueta_criada", { 
                     id: result.insertId, 
                     espaco_id: dados.espaco_id, 
@@ -760,6 +944,9 @@ io.on("connection", (socket) => {
             db.query("DELETE FROM kanban_etiquetas WHERE id = ?", [id], (errDel) => {
                 if (!errDel) {
                     registrarLogSistema(usuarioNome, 'Exclusão', 'Kanban Etiquetas', `Apagou a etiqueta "${nomeEtiqueta}".`);
+                    if (userPresenca && userPresenca.nome) {
+                        gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Excluiu a etiqueta "${nomeEtiqueta}" no Kanban`, "Kanban");
+                    }
                     io.emit("etiqueta_deletada_global", id);
                 } else {
                     console.error("Erro ao deletar etiqueta:", errDel);
@@ -770,12 +957,17 @@ io.on("connection", (socket) => {
 
     //CRIAR NOVA COLUNA
     socket.on("nova_coluna", (dados) => {
+        const userPresenca = kanbanPresenca.get(socket.id);
         db.query("SELECT MAX(ordem) as max_ordem FROM kanban_colunas WHERE espaco_id = ?", [dados.espaco_id], (err, result) => {
             const ordem = (result[0].max_ordem || 0) + 1;
 
             db.query("INSERT INTO kanban_colunas (titulo, ordem, cor, espaco_id) VALUES (?, ?, ?, ?)",
                 [dados.titulo, ordem, dados.cor, dados.espaco_id], (err, insertRes) => {
                     if (err) return console.error(err);
+
+                    if (userPresenca && userPresenca.nome) {
+                        gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Adicionou a coluna "${dados.titulo}" no Kanban`, "Kanban");
+                    }
 
                     io.emit("coluna_criada", {
                         id: insertRes.insertId,
@@ -790,16 +982,27 @@ io.on("connection", (socket) => {
 
     //EDITAR COR DA COLUNA
     socket.on("atualizar_cor_coluna", (dados) => {
-        db.query("UPDATE kanban_colunas SET cor = ? WHERE id = ?", [dados.cor, dados.colunaId], (err) => {
-            if (err) return console.error(err);
-            io.emit("cor_coluna_atualizada", dados);
+        const userPresenca = kanbanPresenca.get(socket.id);
+        db.query("SELECT titulo FROM kanban_colunas WHERE id = ?", [dados.colunaId], (errSel, rows) => {
+            const nomeCol = (rows && rows.length > 0) ? rows[0].titulo : `#${dados.colunaId}`;
+            db.query("UPDATE kanban_colunas SET cor = ? WHERE id = ?", [dados.cor, dados.colunaId], (err) => {
+                if (err) return console.error(err);
+                if (userPresenca && userPresenca.nome) {
+                    gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Alterou a cor da coluna "${nomeCol}" no Kanban`, "Kanban");
+                }
+                io.emit("cor_coluna_atualizada", dados);
+            });
         });
     });
 
     //EDITAR TÍTULO DA COLUNA 
     socket.on("atualizar_titulo_coluna", (dados) => {
+        const userPresenca = kanbanPresenca.get(socket.id);
         db.query("UPDATE kanban_colunas SET titulo = ? WHERE id = ?", [dados.titulo, dados.colunaId], (err) => {
             if (err) return console.error(err);
+            if (userPresenca && userPresenca.nome) {
+                gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Renomeou uma coluna para "${dados.titulo}" no Kanban`, "Kanban");
+            }
             io.emit("titulo_coluna_atualizado", dados);
         });
     });
@@ -817,6 +1020,9 @@ io.on("connection", (socket) => {
                 if (errDel) return console.error(errDel);
                 
                 registrarLogSistema(usuarioNome, 'Exclusão', 'Kanban Colunas', `Apagou permanentemente a coluna "${tituloColuna}" do Workspace ID ${espacoId}.`);
+                if (userPresenca && userPresenca.nome) {
+                    gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Excluiu a coluna "${tituloColuna}" do Kanban`, "Kanban");
+                }
 
                 io.emit("coluna_deletada", colunaId);
             });
@@ -843,6 +1049,9 @@ io.on("connection", (socket) => {
 
             // Registar no log de auditoria
             registrarLogSistema(usuarioNome, 'Reordenação', 'Kanban Colunas', `Reordenou a posição das colunas no Workspace ID ${espacoId}.`);
+            if (userPresenca && userPresenca.nome) {
+                gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, "Reordenou a posição das colunas no Kanban", "Kanban");
+            }
 
             // Avisa todos os clientes conectados para sincronizar visualmente
             io.emit('colunas_reordenadas', dados);
@@ -859,11 +1068,14 @@ io.on("connection", (socket) => {
                 const newId = result.insertId;
                 const usuarioCriador = dados.usuario || 'Sistema';
 
-                registrarRastreioCard(
-                    "CRIADO",
-                    `Card #${newId} ("${dados.titulo}") criado na coluna ID ${dados.colunaId} por ${usuarioCriador}`,
-                    { card_id: newId, titulo: dados.titulo, coluna_id: dados.colunaId, usuario: usuarioCriador }
-                );
+                db.query("SELECT titulo FROM kanban_colunas WHERE id = ?", [dados.colunaId], (errCol, colRows) => {
+                    const nomeColuna = (colRows && colRows.length > 0) ? colRows[0].titulo : `ID ${dados.colunaId}`;
+                    registrarRastreioCard(
+                        "CRIADO",
+                        `Card #${newId} ("${dados.titulo}") criado na coluna "${nomeColuna}" por ${usuarioCriador}`,
+                        { card_id: newId, titulo: dados.titulo, coluna_id: dados.colunaId, coluna_nome: nomeColuna, usuario: usuarioCriador }
+                    );
+                });
 
                 db.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Card Criado', ?)", [newId, usuarioCriador]);
                 db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioCriador} criou o card: "${dados.titulo}"`]);

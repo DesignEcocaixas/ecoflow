@@ -330,7 +330,19 @@ router.post("/kanban/colunas/:id/limpar", isLogged, async (req, res) => {
             await db.promise().query("DELETE FROM kanban_cards_etiquetas WHERE card_id IN (?)", [idsDeletar]);
         }
         
-        registrarLogSistema(req.session.user.nome, 'Limpeza Manual', 'Kanban Colunas', `Coluna ID ${colId} teve ${cards.length} cartões apagados.`);
+        const [[colInfo]] = await db.promise().query("SELECT titulo FROM kanban_colunas WHERE id = ?", [colId]);
+        const nomeCol = colInfo ? colInfo.titulo : `#${colId}`;
+
+        registrarLogSistema(req.session.user.nome, 'Limpeza Manual', 'Kanban Colunas', `Coluna "${nomeCol}" teve ${cards.length} cartões apagados.`);
+
+        const gerenciarSessoes = req.app.get("gerenciarSessoes");
+        if (gerenciarSessoes) {
+            gerenciarSessoes.atualizarPorSessao(
+                req.sessionID,
+                `Excluiu ${cards.length} card(s) antigo(s) da coluna "${nomeCol}"`,
+                "Kanban"
+            );
+        }
 
         res.json({ success: true, deletados: cards.length, ids: idsDeletar });
     } catch (error) {
@@ -533,11 +545,20 @@ router.post("/kanban/anexos/:id", isLogged, uploadKanban.array("anexo"), (req, r
         }
         
         db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, rows) => {
-            const tituloCard = (rows && rows.length > 0) ? rows[0].titulo : "um card";
+            const tituloCard = (rows && rows.length > 0) ? rows[0].titulo : `#${cardId}`;
             const usuarioNome = req.session.user ? req.session.user.nome : 'Sistema';
             db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioNome} anexou arquivo(s) no card "${tituloCard}"`]);
             
             registrarLogSistema(usuarioNome, 'Anexo Adicionado', 'Kanban Cards', `Ficheiros anexados ao Card ID ${cardId}.`);
+
+            const gerenciarSessoes = req.app.get("gerenciarSessoes");
+            if (gerenciarSessoes) {
+                gerenciarSessoes.atualizarPorSessao(
+                    req.sessionID,
+                    `Anexou ${files.length} arquivo(s) no card "${tituloCard}"`,
+                    "Kanban"
+                );
+            }
         });
 
         res.json({ success: true, message: "Anexos salvos com sucesso!" });
@@ -548,7 +569,7 @@ router.post("/kanban/anexos/:id", isLogged, uploadKanban.array("anexo"), (req, r
 router.delete("/kanban/anexos/:id", isLogged, (req, res) => {
     const anexoId = req.params.id;
 
-    db.query("SELECT card_id, nome_arquivo FROM kanban_anexos WHERE id = ?", [anexoId], (err, results) => {
+    db.query("SELECT card_id, nome_arquivo, nome_original FROM kanban_anexos WHERE id = ?", [anexoId], (err, results) => {
         if (err || results.length === 0) return res.status(404).send("Anexo não encontrado");
 
         const anexo = results[0];
@@ -563,11 +584,21 @@ router.delete("/kanban/anexos/:id", isLogged, (req, res) => {
             if (deleteErr) return res.status(500).send("Erro ao excluir registro do banco");
             
             db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, rows) => {
-                const tituloCard = (rows && rows.length > 0) ? rows[0].titulo : "um card";
+                const tituloCard = (rows && rows.length > 0) ? rows[0].titulo : `#${cardId}`;
                 const usuarioNome = req.session.user ? req.session.user.nome : 'Sistema';
                 db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioNome} removeu um anexo do card "${tituloCard}"`]);
                 
                 registrarLogSistema(usuarioNome, 'Anexo Excluído', 'Kanban Cards', `Anexo ID ${anexoId} removido do Card ID ${cardId}.`);
+
+                const gerenciarSessoes = req.app.get("gerenciarSessoes");
+                if (gerenciarSessoes) {
+                    const nomeArq = anexo.nome_original ? `"${anexo.nome_original}" ` : "";
+                    gerenciarSessoes.atualizarPorSessao(
+                        req.sessionID,
+                        `Excluiu o anexo ${nomeArq}do card "${tituloCard}"`,
+                        "Kanban"
+                    );
+                }
             });
             
             res.json({ success: true });

@@ -1067,8 +1067,8 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                             \${moduloSeguro}
                         </span>
                     </td>
-                    <td class="py-2 px-3" style="max-width: 280px;">
-                        <div class="text-white text-truncate" style="font-size: 0.76rem;" title="\${acaoSegura}">\${acaoSegura}</div>
+                    <td class="py-2 px-3" style="min-width: 240px; max-width: 380px;">
+                        <div class="text-white" style="font-size: 0.76rem; line-height: 1.3; white-space: normal; word-break: break-word;">\${acaoSegura}</div>
                         <small class="text-muted" style="font-size: 0.65rem;">Atividade: \${formatarDataHoraSessao(s.ultimaAtividade)}</small>
                     </td>
                     <td class="py-2 px-3 text-end text-nowrap">

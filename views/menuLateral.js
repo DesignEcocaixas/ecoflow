@@ -236,6 +236,28 @@ function menuLateral(usuario, rotaAtiva = "") {
     </a>
   `;
 
+  const abreviarHierarquia = (perfil) => {
+    const chave = String(perfil || "admin").toLowerCase().trim();
+    const mapa = {
+      admin: "ADMIN",
+      financeiro: "FIN.",
+      logistica: "LOG.",
+      motorista: "MOT.",
+      motorista_avulso: "M. AV.",
+      ajudante: "AJUD.",
+      diarista: "DIAR.",
+      design: "DES.",
+      producao: "PROD.",
+      comercial: "COM."
+    };
+    if (mapa[chave]) return mapa[chave];
+    const limpo = chave.replace(/_/g, " ");
+    return limpo.length > 5 ? limpo.slice(0, 4).toUpperCase() + "." : limpo.toUpperCase();
+  };
+
+  const tipoCompleto = String(tipo || "admin").replace(/_/g, " ").toUpperCase();
+  const tipoAbreviado = abreviarHierarquia(tipo);
+
   const userProfileHtml = `
     <div class="user-profile-container px-2 pb-3 pt-2 mt-2 mb-2 border-bottom border-light border-opacity-10 position-relative" style="z-index: 1080;">
       <div class="d-flex flex-row align-items-center justify-content-start gap-2 profile-flex-container">
@@ -248,12 +270,14 @@ function menuLateral(usuario, rotaAtiva = "") {
             Olá, ${user.nome || "Usuário"}
           </div>
           <div class="d-flex align-items-center justify-content-start gap-1 flex-nowrap" style="min-width: 0;">
-            <span class="badge profile-badge-type shadow-sm" style="font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.3px; padding: 3px 5px; border-radius: 4px; background-color: rgba(8,192,104,0.15); color: #08c068; border: 1px solid rgba(8,192,104,0.3); flex-shrink: 1;">
-              ${tipo}
+            <span class="badge profile-badge-type shadow-sm text-truncate" title="${tipoCompleto}" style="font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.3px; padding: 3px 5px; border-radius: 4px; background-color: rgba(8,192,104,0.15); color: #08c068; border: 1px solid rgba(8,192,104,0.3); min-width: 0; flex-shrink: 1;">
+              ${tipoAbreviado}
             </span>
-            ${btnNotificacoes}
-            ${btnConfigAdmin}
-            ${btnSair}
+            <div class="d-flex align-items-center flex-shrink-0">
+              ${btnNotificacoes}
+              ${btnConfigAdmin}
+              ${btnSair}
+            </div>
           </div>
         </div>
       </div>

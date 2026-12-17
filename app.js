@@ -91,6 +91,21 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
         payload: payloadObj,
         criado_em: new Date().toISOString()
     });
+
+    const gerenciarSessoes = app.get("gerenciarSessoes");
+    if (gerenciarSessoes && detalhes && detalhes.usuario && !["Omie", "Sistema"].includes(detalhes.usuario)) {
+        const mapaAcaoKanban = {
+            CRIADO: "Criou card no Kanban",
+            MOVIDO: "Moveu card no Kanban",
+            ECOFLOW_ATUALIZADO: "Editou card no Kanban",
+            ATUALIZADO: "Editou card no Kanban",
+            TRANSFERIDO: "Transferiu card no Kanban",
+            EXCLUIDO: "Excluiu card no Kanban"
+        };
+        const labelAcao = mapaAcaoKanban[tipo] || `Ação no Kanban (${tipo})`;
+        const detalheTitulo = detalhes.titulo ? `: "${detalhes.titulo}"` : "";
+        gerenciarSessoes.atualizarPorNomeUsuario(detalhes.usuario, `${labelAcao}${detalheTitulo}`, "Kanban");
+    }
 };
 app.set("registrarRastreioCard", registrarRastreioCard);
 
@@ -329,10 +344,277 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
             "INSERT INTO logs_sistema (usuario_nome, acao, modulo, detalhes) VALUES (?, ?, ?, ?)",
             [usuario || 'Sistema', acao, modulo, detalhes]
         );
+
+        const gerenciarSessoes = app.get("gerenciarSessoes");
+        if (gerenciarSessoes && usuario && usuario !== 'Sistema') {
+            gerenciarSessoes.atualizarPorNomeUsuario(usuario, `${acao}${detalhes ? ': ' + String(detalhes).slice(0, 80) : ''}`, modulo);
+        }
     } catch (err) {
         console.error("Falha ao registar log de auditoria:", err);
     }
 };
+
+// =========================================================================
+// RASTREAMENTO DE USUÁRIOS CONECTADOS E DESCONEXÃO REMOTA
+// =========================================================================
+const sessoesAtivas = new Map();
+
+const MAPA_MODULOS_ECOFLOW = [
+    { prefixo: "/home", nome: "Início" },
+    { prefixo: "/caderno-entregas", nome: "Caderno de Entregas" },
+    { prefixo: "/clientes", nome: "Clientes" },
+    { prefixo: "/espacos-trabalho", nome: "Workspaces" },
+    { prefixo: "/kanban", nome: "Kanban" },
+    { prefixo: "/producao", nome: "Produção" },
+    { prefixo: "/veiculos", nome: "Veículos" },
+    { prefixo: "/checklist-motoristas", nome: "Checklist Motoristas" },
+    { prefixo: "/entregas", nome: "Rotas / Entregas" },
+    { prefixo: "/envios-whatsapp", nome: "Envios WhatsApp" },
+    { prefixo: "/downloads", nome: "Downloads" },
+    { prefixo: "/tabela-precos", nome: "Tabela de Preços" },
+    { prefixo: "/chapas", nome: "Chapas" },
+    { prefixo: "/catalogo-facas", nome: "Facas de Corte" },
+    { prefixo: "/entradas-saidas", nome: "Entradas / Saídas" },
+    { prefixo: "/diaristas", nome: "Diaristas" },
+    { prefixo: "/pagamentos", nome: "Pagamentos" },
+    { prefixo: "/propostas", nome: "Propostas" },
+    { prefixo: "/admin/gabaritos", nome: "Gabaritos" },
+    { prefixo: "/qr-generator", nome: "QR Codes" },
+    { prefixo: "/cadastro", nome: "Usuários" },
+    { prefixo: "/usuarios", nome: "Usuários" },
+    { prefixo: "/configuracoes", nome: "Configurações" },
+    { prefixo: "/notificacoes/global", nome: "Configurações" },
+    { prefixo: "/logs", nome: "Auditoria" },
+    { prefixo: "/dev/testes", nome: "Dev Lab" },
+    { prefixo: "/exportar", nome: "Relatórios" }
+];
+
+const ROTAS_IGNORADAS_RASTREIO = [
+    "/ping-sessao",
+    "/check-session",
+    "/api/sessoes-ativas",
+    "/webhook/omie/logs",
+    "/api/dashboard-chart",
+    "/kanban/historico",
+    "/uploads",
+    "/img",
+    "/script",
+    "/audio",
+    "/favicon.ico"
+];
+
+function resolverModuloPorRota(caminho) {
+    const p = String(caminho || "").toLowerCase();
+    for (const item of MAPA_MODULOS_ECOFLOW) {
+        if (p === item.prefixo || p.startsWith(item.prefixo + "/")) {
+            return item.nome;
+        }
+    }
+    return null;
+}
+
+function descreverAcaoHttp(req, modulo) {
+    const p = String(req.path || "").toLowerCase();
+    const m = String(req.method || "GET").toUpperCase();
+
+    if (m === "DELETE" || p.includes("/excluir") || p.includes("/deletar") || p.includes("/limpar")) {
+        return `Excluiu registro em ${modulo}`;
+    }
+    if (p.includes("/pdf") || p.includes("/exportar") || p.includes("/relatorio")) {
+        return `Gerou PDF/Relatório em ${modulo}`;
+    }
+    if (p.includes("/ler-pdf")) {
+        return `Importou PDF em ${modulo}`;
+    }
+    if (p.includes("/novo") || p.includes("/criar") || p.includes("/nova")) {
+        return `Cadastrou registro em ${modulo}`;
+    }
+    if (p.includes("/editar") || p.includes("/atualizar") || p.includes("/meu-perfil")) {
+        return `Editou registro em ${modulo}`;
+    }
+    if (p.includes("/iniciar-rota")) {
+        return `Iniciou rota em ${modulo}`;
+    }
+    if (p.includes("/transferir")) {
+        return `Transferiu card em ${modulo}`;
+    }
+    if (m === "POST" || m === "PUT" || m === "PATCH") {
+        return `Salvou alterações em ${modulo}`;
+    }
+    return `Acessou ${modulo}`;
+}
+
+function listarSessoesAtivas() {
+    return Array.from(sessoesAtivas.values()).sort(
+        (a, b) => new Date(b.ultimaAtividade).getTime() - new Date(a.ultimaAtividade).getTime()
+    );
+}
+
+function emitirAtualizacaoSessoes() {
+    io.emit("sessoes:update", listarSessoesAtivas());
+}
+
+const gerenciarSessoes = {
+    registrarLogin(req) {
+        if (!req.session || !req.session.user || !req.sessionID) return;
+        const agora = new Date().toISOString();
+        const u = req.session.user;
+        req.session.loginEm = req.session.loginEm || agora;
+
+        sessoesAtivas.set(req.sessionID, {
+            sessionId: req.sessionID,
+            userId: u.id,
+            nome: u.nome || "Usuário",
+            email: u.email || "",
+            tipo_usuario: u.tipo_usuario || "admin",
+            foto: u.foto || null,
+            loginEm: req.session.loginEm,
+            ultimoModulo: "Início",
+            ultimaAcao: "Fez login no sistema",
+            ultimaAtividade: agora
+        });
+        emitirAtualizacaoSessoes();
+    },
+
+    registrarAtividadeHttp(req) {
+        if (!req.session || !req.session.user || !req.sessionID) return;
+        const agora = new Date().toISOString();
+        const u = req.session.user;
+        if (!req.session.loginEm) req.session.loginEm = agora;
+
+        const caminho = req.path || "";
+        const rotaIgnorada =
+            ROTAS_IGNORADAS_RASTREIO.some(r => caminho === r || caminho.startsWith(r + "/")) ||
+            (req.method === "GET" && caminho === "/notificacoes");
+
+        let atual = sessoesAtivas.get(req.sessionID);
+        if (!atual) {
+            atual = {
+                sessionId: req.sessionID,
+                userId: u.id,
+                nome: u.nome || "Usuário",
+                email: u.email || "",
+                tipo_usuario: u.tipo_usuario || "admin",
+                foto: u.foto || null,
+                loginEm: req.session.loginEm,
+                ultimoModulo: "Início",
+                ultimaAcao: "Sessão ativa",
+                ultimaAtividade: agora
+            };
+        } else {
+            atual.nome = u.nome || atual.nome;
+            atual.foto = u.foto || atual.foto;
+            atual.tipo_usuario = u.tipo_usuario || atual.tipo_usuario;
+            atual.ultimaAtividade = agora;
+        }
+
+        if (!rotaIgnorada) {
+            const modulo = resolverModuloPorRota(caminho);
+            if (modulo) {
+                atual.ultimoModulo = modulo;
+                atual.ultimaAcao = descreverAcaoHttp(req, modulo);
+            }
+        }
+
+        sessoesAtivas.set(req.sessionID, atual);
+        if (!rotaIgnorada) {
+            emitirAtualizacaoSessoes();
+        }
+    },
+
+    atualizarPorNomeUsuario(nomeUsuario, acao, modulo) {
+        if (!nomeUsuario) return;
+        const alvo = String(nomeUsuario).trim().toLowerCase();
+        const agora = new Date().toISOString();
+        let alterou = false;
+
+        for (const [sid, s] of sessoesAtivas.entries()) {
+            if (String(s.nome || "").trim().toLowerCase() === alvo) {
+                s.ultimaAcao = acao || s.ultimaAcao;
+                if (modulo) s.ultimoModulo = modulo;
+                s.ultimaAtividade = agora;
+                sessoesAtivas.set(sid, s);
+                alterou = true;
+            }
+        }
+        if (alterou) emitirAtualizacaoSessoes();
+    },
+
+    removerSessao(sessionId) {
+        if (sessoesAtivas.delete(sessionId)) {
+            emitirAtualizacaoSessoes();
+        }
+    }
+};
+
+app.set("gerenciarSessoes", gerenciarSessoes);
+
+// Middleware global para atualizar módulo/ação dos usuários autenticados
+app.use((req, res, next) => {
+    if (req.session && req.session.user && req.headers['x-devlab-safemode'] !== 'true') {
+        gerenciarSessoes.registrarAtividadeHttp(req);
+    }
+    next();
+});
+
+// Limpeza periódica: remove da lista sessões já expiradas no MySQLStore
+setInterval(() => {
+    for (const sid of sessoesAtivas.keys()) {
+        sessionStore.get(sid, (err, sess) => {
+            if (!err && (!sess || !sess.user)) {
+                gerenciarSessoes.removerSessao(sid);
+            }
+        });
+    }
+}, 5 * 60 * 1000);
+
+// API (Admin): Listar usuários conectados
+app.get("/api/sessoes-ativas", (req, res) => {
+    if (!req.session || !req.session.user || req.session.user.tipo_usuario !== "admin") {
+        return res.status(403).json({ success: false, message: "Acesso restrito a administradores." });
+    }
+    res.json({
+        success: true,
+        sessaoAtualId: req.sessionID,
+        sessoes: listarSessoesAtivas()
+    });
+});
+
+// API (Admin): Desconectar usuário remotamente
+app.post("/api/sessoes-ativas/desconectar", async (req, res) => {
+    if (!req.session || !req.session.user || req.session.user.tipo_usuario !== "admin") {
+        return res.status(403).json({ success: false, message: "Acesso restrito a administradores." });
+    }
+
+    const { sessionId } = req.body || {};
+    if (!sessionId) {
+        return res.status(400).json({ success: false, message: "Sessão não informada." });
+    }
+    if (sessionId === req.sessionID) {
+        return res.status(400).json({ success: false, message: "Você não pode desconectar a sua própria sessão atual." });
+    }
+
+    const alvo = sessoesAtivas.get(sessionId);
+
+    sessionStore.destroy(sessionId, async (err) => {
+        if (err) {
+            console.error("Erro ao destruir sessão remota:", err);
+            return res.status(500).json({ success: false, message: "Erro ao desconectar o usuário." });
+        }
+
+        gerenciarSessoes.removerSessao(sessionId);
+        io.emit("sessao:forcar_logout", { sessionId, userId: alvo ? alvo.userId : null });
+
+        await registrarLogSistema(
+            req.session.user.nome,
+            "Desconexão Remota",
+            "Configurações",
+            `Desconectou o usuário ${alvo ? alvo.nome : sessionId} do sistema.`
+        );
+
+        return res.json({ success: true, message: "Usuário desconectado com sucesso." });
+    });
+});
 
 //---------------------------------------------------ROTAS DO SISTEMA---------------------------------------------------
 const authRoutes = require("./routes/auth");

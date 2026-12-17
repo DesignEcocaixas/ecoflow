@@ -267,6 +267,21 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
           100% { background-position: -200% 0; }
       }
 
+      .online-dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background-color: #08c068;
+          border: 2px solid #222;
+          box-shadow: 0 0 0 0 rgba(8, 192, 104, 0.7);
+          animation: pulseOnlineDot 2s infinite;
+      }
+      @keyframes pulseOnlineDot {
+          0% { box-shadow: 0 0 0 0 rgba(8, 192, 104, 0.7); }
+          70% { box-shadow: 0 0 0 6px rgba(8, 192, 104, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(8, 192, 104, 0); }
+      }
+
       @media (max-width: 767.98px) {
         body { flex-direction: column; }
         .sidebar { display: none; }
@@ -379,6 +394,47 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
           </div>
 
           <div class="col-12">
+              <div class="card erp-card shadow-sm border-custom">
+                  <div class="card-header bg-custom-darker border-bottom border-custom p-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                      <div class="d-flex align-items-center gap-2">
+                          <h6 class="fw-bold text-white mb-0" style="font-size: 0.85rem;">
+                              <i class="fa-solid fa-users-viewfinder text-accent me-2"></i>
+                              Usuários Conectados
+                          </h6>
+                          <span id="badgeTotalConectados" class="badge bg-success bg-opacity-10 text-accent border border-success border-opacity-50" style="font-size: 0.68rem;">
+                              0 online
+                          </span>
+                      </div>
+                      <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white py-1 px-2" style="font-size: 0.72rem;" onclick="carregarUsuariosConectados()" title="Atualizar lista">
+                          <i class="fa-solid fa-rotate me-1"></i> Atualizar
+                      </button>
+                  </div>
+                  <div class="card-body p-0 bg-custom-dark">
+                      <div class="table-responsive m-0" style="max-height: 360px; overflow-y: auto;">
+                          <table class="table table-hover align-middle mb-0" style="font-size: 0.8rem;">
+                              <thead style="position: sticky; top: 0; z-index: 1;">
+                                  <tr>
+                                      <th class="py-2 px-3 text-muted">Usuário</th>
+                                      <th class="py-2 px-3 text-muted text-nowrap">Login</th>
+                                      <th class="py-2 px-3 text-muted text-nowrap">Último Módulo</th>
+                                      <th class="py-2 px-3 text-muted">Última Ação</th>
+                                      <th class="py-2 px-3 text-muted text-end text-nowrap">Ação</th>
+                                  </tr>
+                              </thead>
+                              <tbody id="tabelaUsuariosConectados" class="border-top-0">
+                                  <tr>
+                                      <td colspan="5" class="text-center text-muted py-4">
+                                          <i class="fa-solid fa-spinner fa-spin text-accent me-2"></i> Carregando usuários conectados...
+                                      </td>
+                                  </tr>
+                              </tbody>
+                          </table>
+                      </div>
+                  </div>
+              </div>
+          </div>
+
+          <div class="col-12">
               <div class="card erp-card shadow-sm h-100 border-custom">
                 <div class="card-header border-custom p-3 d-flex justify-content-between align-items-center">
                     <h6 class="fw-bold text-white mb-0" style="font-size: 0.85rem;">
@@ -460,6 +516,25 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
     </div>
 
     ${modaisDinamicos.join('')}
+
+    <div class="modal fade" id="modalDesconectarUsuario" tabindex="-1">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg erp-modal">
+                <div class="modal-body p-4 text-center bg-custom-darker">
+                    <i class="fa-solid fa-right-from-bracket fa-3x text-danger mb-3"></i>
+                    <h6 class="fw-bold text-white mb-2" style="font-size:0.9rem;">Desconectar Usuário?</h6>
+                    <p class="text-muted mb-0" style="font-size:0.8rem;">
+                        A sessão de <b class="text-white" id="nomeUsuarioDesconectar"></b> será encerrada imediatamente.
+                    </p>
+                    <input type="hidden" id="sessionIdDesconectar">
+                </div>
+                <div class="modal-footer bg-custom-darker border-0 justify-content-center d-flex flex-nowrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary text-white w-100" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-sm btn-danger w-100 fw-bold shadow-sm" onclick="confirmarDesconectarUsuario()">Desconectar</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div class="toast-container position-fixed bottom-0 end-0 p-4" style="z-index: 2050;">
         <div id="sucessoToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(8,192,104,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
@@ -689,7 +764,7 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                   }
 
                   // Atualiza modais dinamicos de exclusão/edição no dom
-                  const staticModals = ['sidebarMenu'];
+                  const staticModals = ['sidebarMenu', 'modalDesconectarUsuario'];
                   document.querySelectorAll('.modal').forEach(m => {
                       if (!staticModals.includes(m.id)) m.remove();
                   });
@@ -697,6 +772,8 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                       if (!staticModals.includes(m.id)) document.body.appendChild(m.cloneNode(true));
                   });
 
+                  carregarUsuariosConectados();
+                  carregarHistoricoWebhook();
                   mostrarToast('sucesso', 'Concluído!', titleMsg);
               } else {
                   mostrarToast('erro', 'Erro', 'Falha ao salvar no banco de dados.');
@@ -886,10 +963,15 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
             urlInput.value = window.location.origin + '/webhook/omie/pedidos';
         }
 
+        carregarUsuariosConectados();
         carregarHistoricoWebhook();
 
         if (typeof io !== 'undefined') {
             const socket = io();
+
+            socket.on('sessoes:update', (sessoes) => {
+                renderizarUsuariosConectados(sessoes);
+            });
 
             socket.on('webhook_omie_recebido', (data) => {
                 // Ignora a segunda emissão (de notificação/toast) para não duplicar no console
@@ -907,6 +989,140 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
             });
         }
     });
+
+    // =======================================================================
+    // USUÁRIOS CONECTADOS EM TEMPO REAL E DESCONEXÃO REMOTA
+    // =======================================================================
+    let minhaSessionId = null;
+
+    function formatarDataHoraSessao(iso) {
+        if (!iso) return '-';
+        try {
+            const d = new Date(iso);
+            return d.toLocaleDateString('pt-BR') + ' às ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        } catch {
+            return '-';
+        }
+    }
+
+    function renderizarUsuariosConectados(sessoes) {
+        const tbody = document.getElementById('tabelaUsuariosConectados');
+        const badge = document.getElementById('badgeTotalConectados');
+        if (!tbody) return;
+
+        const lista = Array.isArray(sessoes) ? sessoes : [];
+        if (badge) {
+            badge.innerText = lista.length + (lista.length === 1 ? ' online' : ' online');
+        }
+
+        if (lista.length === 0) {
+            tbody.innerHTML = \`
+                <tr>
+                    <td colspan="5" class="text-center text-muted py-4" style="font-size: 0.8rem;">
+                        <i class="fa-solid fa-user-slash opacity-50 me-2"></i> Nenhum usuário conectado no momento.
+                    </td>
+                </tr>\`;
+            return;
+        }
+
+        tbody.innerHTML = lista.map(s => {
+            const isAtual = minhaSessionId && s.sessionId === minhaSessionId;
+            const fotoSrc = s.foto
+                ? \`/uploads/\${escapeHtmlWebhook(s.foto)}\`
+                : \`https://ui-avatars.com/api/?name=\${encodeURIComponent(s.nome || 'Usuario')}&background=1f1f1f&color=08c068&size=64\`;
+            const perfilTxt = String(s.tipo_usuario || 'usuario').replace(/_/g, ' ').toUpperCase();
+            const nomeSeguro = escapeHtmlWebhook(s.nome || 'Usuário');
+            const moduloSeguro = escapeHtmlWebhook(s.ultimoModulo || '-');
+            const acaoSegura = escapeHtmlWebhook(s.ultimaAcao || '-');
+            const sidSeguro = escapeHtmlWebhook(s.sessionId || '');
+
+            const btnDesconectar = isAtual
+                ? \`<span class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.68rem;">Sessão atual</span>\`
+                : \`<button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 fw-bold shadow-sm" style="font-size: 0.72rem;" onclick="abrirModalDesconectar('\${sidSeguro}', '\${nomeSeguro.replace(/'/g, "\\\\'")}')">
+                       <i class="fa-solid fa-right-from-bracket me-1"></i> Desconectar
+                   </button>\`;
+
+            return \`
+                <tr class="align-middle table-hover-row">
+                    <td class="py-2 px-3">
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="position-relative flex-shrink-0" style="width: 34px; height: 34px;">
+                                <img src="\${fotoSrc}" class="rounded-circle border border-custom" style="width: 34px; height: 34px; object-fit: cover;">
+                                <span class="online-dot position-absolute bottom-0 end-0" title="Conectado"></span>
+                            </div>
+                            <div style="min-width: 0;">
+                                <div class="fw-bold text-white d-flex align-items-center gap-1" style="font-size: 0.82rem;">
+                                    <span class="text-truncate">\${nomeSeguro}</span>
+                                    \${isAtual ? '<span class="badge bg-success bg-opacity-10 text-accent border border-success border-opacity-50" style="font-size: 0.58rem;">Você</span>' : ''}
+                                </div>
+                                <span class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.58rem;">\${escapeHtmlWebhook(perfilTxt)}</span>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="py-2 px-3 text-white-50 text-nowrap" style="font-size: 0.75rem;">
+                        <i class="fa-regular fa-clock text-accent me-1"></i> \${formatarDataHoraSessao(s.loginEm)}
+                    </td>
+                    <td class="py-2 px-3 text-nowrap">
+                        <span class="badge bg-custom-darker border border-custom text-accent" style="font-size: 0.7rem;">
+                            \${moduloSeguro}
+                        </span>
+                    </td>
+                    <td class="py-2 px-3" style="max-width: 280px;">
+                        <div class="text-white text-truncate" style="font-size: 0.76rem;" title="\${acaoSegura}">\${acaoSegura}</div>
+                        <small class="text-muted" style="font-size: 0.65rem;">Atividade: \${formatarDataHoraSessao(s.ultimaAtividade)}</small>
+                    </td>
+                    <td class="py-2 px-3 text-end text-nowrap">
+                        \${btnDesconectar}
+                    </td>
+                </tr>\`;
+        }).join('');
+    }
+
+    async function carregarUsuariosConectados() {
+        try {
+            const resp = await fetch('/api/sessoes-ativas');
+            const data = await resp.json();
+            if (resp.ok && data.success) {
+                minhaSessionId = data.sessaoAtualId || minhaSessionId;
+                renderizarUsuariosConectados(data.sessoes);
+            }
+        } catch (err) {
+            console.error("Erro ao carregar usuários conectados:", err);
+        }
+    }
+
+    function abrirModalDesconectar(sessionId, nomeUsuario) {
+        document.getElementById('sessionIdDesconectar').value = sessionId;
+        document.getElementById('nomeUsuarioDesconectar').innerText = nomeUsuario;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDesconectarUsuario')).show();
+    }
+
+    async function confirmarDesconectarUsuario() {
+        const sessionId = document.getElementById('sessionIdDesconectar').value;
+        if (!sessionId) return;
+
+        const modalEl = document.getElementById('modalDesconectarUsuario');
+        const modalInst = bootstrap.Modal.getInstance(modalEl);
+        if (modalInst) modalInst.hide();
+
+        try {
+            const resp = await fetch('/api/sessoes-ativas/desconectar', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId })
+            });
+            const data = await resp.json();
+
+            if (resp.ok && data.success) {
+                mostrarToast('sucesso', 'Desconectado!', data.message || 'Usuário desconectado com sucesso.');
+                carregarUsuariosConectados();
+            } else {
+                mostrarToast('erro', 'Atenção', data.message || 'Não foi possível desconectar o usuário.');
+            }
+        } catch (err) {
+            mostrarToast('erro', 'Erro de Conexão', 'Não foi possível comunicar com o servidor.');
+        }
+    }
 
     function copiarUrlWebhook() {
         const copyText = document.getElementById("webhookUrlInput");

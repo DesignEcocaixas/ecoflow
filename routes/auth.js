@@ -51,6 +51,12 @@ router.post("/login", (req, res) => {
                 banco: user.banco,
                 modulos: user.modulos // <--- ADICIONE ESTA LINHA AQUI
             };
+            req.session.loginEm = new Date().toISOString();
+
+            const gerenciarSessoes = req.app.get("gerenciarSessoes");
+            if (gerenciarSessoes) {
+                gerenciarSessoes.registrarLogin(req);
+            }
 
             return res.redirect("/home");
         } else {
@@ -60,10 +66,17 @@ router.post("/login", (req, res) => {
 });
 
 router.get("/logout", (req, res) => {
+    const sid = req.sessionID;
+    const gerenciarSessoes = req.app.get("gerenciarSessoes");
+
     req.session.destroy((err) => {
         if (err) {
             console.error("Erro ao encerrar sessão:", err);
         }
+        if (gerenciarSessoes && sid) {
+            gerenciarSessoes.removerSessao(sid);
+        }
+        res.clearCookie("ecoflow_cookie");
         res.clearCookie("connect.sid");
         res.redirect("/login");
     });

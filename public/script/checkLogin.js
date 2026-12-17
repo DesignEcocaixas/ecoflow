@@ -68,8 +68,8 @@ function mostrarModalSessao() {
             <div class="modal-content erp-modal border-0 shadow-lg" style="border-radius: 12px; overflow: hidden;">
               <div class="modal-body text-center p-4">
                 <i class="fa-solid fa-clock-rotate-left fa-3x text-danger mb-3"></i>
-                <h6 class="mb-2 fw-bold text-dark">Sessão Expirada!</h6>
-                <p class="text-muted mb-0" style="font-size:0.85rem;">Sua conexão foi encerrada por inatividade. Faça login novamente para não perder seu trabalho.</p>
+                <h6 class="mb-2 fw-bold text-dark">Sessão Encerrada!</h6>
+                <p class="text-muted mb-0" style="font-size:0.85rem;">Sua sessão foi encerrada ou desconectada. Faça login novamente para continuar.</p>
               </div>
               <div class="modal-footer justify-content-center bg-light border-0 p-3" style="border-top: 1px solid #f0f0f0;">
                 <button type="button" class="btn btn-danger w-100 fw-bold shadow-sm" onclick="window.location.href='/login?erro=nao_logado'" style="border-radius: 6px;">
@@ -109,8 +109,16 @@ function verificarSessao() {
     .catch(err => console.error("Erro ao verificar sessão:", err));
 }
 
-// 1. Mantém a sessão viva a cada 15 minutos se a aba estiver aberta e em uso
-setInterval(verificarSessao, 15 * 60 * 1000);
+// 1. Verifica a sessão a cada 30 segundos enquanto a aba estiver aberta
+setInterval(verificarSessao, 30 * 1000);
 
 // 2. Verifica IMEDIATAMENTE a sessão assim que o usuário volta para a aba do sistema
 window.addEventListener('focus', verificarSessao);
+
+// 3. Se a página possuir Socket.IO ativo, reage na hora quando o admin desconectar a sessão
+if (typeof io !== 'undefined') {
+    const _socketSessao = io();
+    _socketSessao.on('sessao:forcar_logout', () => {
+        verificarSessao();
+    });
+}

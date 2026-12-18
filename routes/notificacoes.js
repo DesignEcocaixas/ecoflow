@@ -17,7 +17,74 @@ router.get("/notificacoes", (req, res) => {
                 return res.status(500).json({ erro: "Erro ao buscar notificações" });
             }
 
-            res.json(results || []);
+            const notificacoes = results || [];
+            if (notificacoes.length === 0) {
+                return res.json([]);
+            }
+
+            db.query("SELECT nome, foto FROM usuarios", (errUsers, usuariosRows) => {
+                if (errUsers) {
+                    console.error("Erro ao buscar fotos dos usuários para notificações:", errUsers);
+                    return res.json(notificacoes);
+                }
+
+                // Ordena do nome mais longo para o mais curto para evitar match parcial errado
+                const usuarios = (usuariosRows || [])
+                    .filter(u => u && u.nome)
+                    .map(u => ({
+                        nome: String(u.nome).trim(),
+                        nomeLower: String(u.nome).trim().toLowerCase(),
+                        foto: u.foto || null
+                    }))
+                    .sort((a, b) => b.nomeLower.length - a.nomeLower.length);
+
+                const enriquecidas = notificacoes.map(n => {
+                    const msg = String(n.mensagem || "").trim();
+                    const msgLower = msg.toLowerCase();
+
+                    let autorEncontrado = null;
+
+                    // 1. Prioridade: nome do usuário no início da mensagem
+                    for (const u of usuarios) {
+                        if (
+                            msgLower === u.nomeLower ||
+                            msgLower.startsWith(u.nomeLower + " ") ||
+                            msgLower.startsWith(u.nomeLower + ":") ||
+                            msgLower.startsWith(u.nomeLower + ",")
+                        ) {
+                            autorEncontrado = u;
+                            break;
+                        }
+                    }
+
+                    // 2. Fallback: nome citado em outra parte da mensagem
+                    if (!autorEncontrado) {
+                        for (const u of usuarios) {
+                            if (msgLower.includes(u.nomeLower)) {
+                                autorEncontrado = u;
+                                break;
+                            }
+                        }
+                    }
+
+                    let usuarioNome = autorEncontrado ? autorEncontrado.nome : null;
+                    if (!usuarioNome) {
+                        if (msgLower.startsWith("omie ") || msgLower.includes("via omie")) {
+                            usuarioNome = "Omie";
+                        } else if (msgLower.startsWith("sistema ")) {
+                            usuarioNome = "Sistema";
+                        }
+                    }
+
+                    return {
+                        ...n,
+                        usuario_nome: usuarioNome,
+                        usuario_foto: autorEncontrado ? autorEncontrado.foto : null
+                    };
+                });
+
+                res.json(enriquecidas);
+            });
         }
     );
 });

@@ -965,14 +965,39 @@ function menuLateral(usuario, rotaAtiva = "") {
               return;
             }
 
+            const gerarAvatarNotificacao = (nome, foto) => {
+              const nomeLimpo = String(nome || "").trim();
+              const nomeEsc = escapeHtml(nomeLimpo || "Sistema");
+
+              if (foto) {
+                const fotoEsc = escapeHtml(foto);
+                return \`<img src="/uploads/\${fotoEsc}" alt="\${nomeEsc}" title="\${nomeEsc}" class="rounded-circle flex-shrink-0" style="width: 18px; height: 18px; object-fit: cover; border: 1px solid rgba(8,192,104,0.45);" onerror="this.style.display='none'">\`;
+              }
+
+              if (!nomeLimpo || nomeLimpo.toLowerCase() === "sistema" || nomeLimpo.toLowerCase() === "omie") {
+                return \`<span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0" title="\${nomeEsc}" style="width: 18px; height: 18px; background-color: rgba(8,192,104,0.12); border: 1px solid rgba(8,192,104,0.35); color: #08c068; font-size: 0.62rem;"><i class="ph ph-robot"></i></span>\`;
+              }
+
+              const partes = nomeLimpo.split(" ").filter(Boolean);
+              const iniciais = partes.length > 1
+                ? (partes[0][0] + partes[partes.length - 1][0]).toUpperCase()
+                : nomeLimpo.substring(0, 2).toUpperCase();
+
+              return \`<span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0" title="\${nomeEsc}" style="width: 18px; height: 18px; background-color: rgba(8,192,104,0.15); border: 1px solid rgba(8,192,104,0.35); color: #08c068; font-size: 0.52rem; font-weight: 700;">\${escapeHtml(iniciais)}</span>\`;
+            };
+
             lista.innerHTML = notificacoes.map(n => {
               const data = n.criado_em ? new Date(n.criado_em).toLocaleString("pt-BR") : "";
+              const avatarHtml = gerarAvatarNotificacao(n.usuario_nome, n.usuario_foto);
               return \`
                 <div class="p-2 item-notificacao" data-id="\${n.id}">
                   <div class="d-flex justify-content-between gap-2 align-items-start">
-                    <div>
+                    <div style="min-width: 0;">
                       <div class="fw-medium text-white mb-1" style="font-size: 0.8rem; line-height: 1.3;">\${escapeHtml(n.mensagem || "Notificação")}</div>
-                      <small class="text-white-50" style="font-size: 0.65rem;">\${escapeHtml(data)}</small>
+                      <div class="d-flex align-items-center gap-2 mt-1">
+                        \${avatarHtml}
+                        <small class="text-white-50" style="font-size: 0.65rem;">\${escapeHtml(data)}</small>
+                      </div>
                     </div>
                     <button type="button" class="btn btn-sm border-0 text-white-50 btn-excluir-notificacao" data-id="\${n.id}" title="Excluir" style="padding: 2px 6px; background-color: transparent;" onmouseover="this.style.color='#dc3545';" onmouseout="this.style.color='';">
                       <i class="ph ph-x"></i>

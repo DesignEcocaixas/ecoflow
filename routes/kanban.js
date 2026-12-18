@@ -533,6 +533,43 @@ router.get("/kanban/historico/:id", isLogged, (req, res) => {
     });
 });
 
+// HELPER: EXTRAIR FORMATO (.png, .jpg, .pdf, etc.) E NOME DO ANEXO PARA LOGS
+const extrairFormatoAnexo = (nomeOriginal, nomeArquivo, mimeType) => {
+    const ext = (path.extname(nomeOriginal || "") || path.extname(nomeArquivo || "")).toLowerCase();
+    if (ext) return ext;
+
+    const mime = String(mimeType || "").toLowerCase();
+    const mapaMime = {
+        "image/jpeg": ".jpg",
+        "image/jpg": ".jpg",
+        "image/png": ".png",
+        "image/webp": ".webp",
+        "image/gif": ".gif",
+        "image/svg+xml": ".svg",
+        "application/pdf": ".pdf",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+        "application/vnd.ms-excel": ".xls",
+        "text/csv": ".csv",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+        "application/msword": ".doc",
+        "application/zip": ".zip",
+        "application/x-rar-compressed": ".rar",
+        "text/plain": ".txt"
+    };
+    if (mapaMime[mime]) return mapaMime[mime];
+    if (mime.includes("/")) {
+        const sub = mime.split("/")[1].split("+")[0].replace(/[^a-z0-9]/g, "");
+        if (sub) return `.${sub}`;
+    }
+    return "formato desconhecido";
+};
+
+const formatarDetalheAnexo = (nomeOriginal, nomeArquivo, mimeType) => {
+    const nome = String(nomeOriginal || path.basename(nomeArquivo || "") || "arquivo").trim();
+    const formato = extrairFormatoAnexo(nomeOriginal, nomeArquivo, mimeType);
+    return `"${nome}" [${formato}]`;
+};
+
 //UPLOAD ANEXOS CARDS KANBAN
 router.post("/kanban/anexos/:id", isLogged, uploadKanban.array("anexo"), (req, res) => {
     if (!req.session.user) return res.status(401).send("Não autorizado");
@@ -563,8 +600,10 @@ router.post("/kanban/anexos/:id", isLogged, uploadKanban.array("anexo"), (req, r
         db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, rows) => {
             const tituloCard = (rows && rows.length > 0 && rows[0].titulo) ? rows[0].titulo : "Sem título";
             const usuarioNome = req.session.user ? req.session.user.nome : 'Sistema';
-            const nomesAnexos = files.map(f => f.originalname).filter(Boolean).slice(0, 3).join(", ");
-            const detalheArqs = nomesAnexos ? ` (${nomesAnexos})` : "";
+            const listaAnexos = files
+                .map(f => formatarDetalheAnexo(f.originalname, f.filename, f.mimetype))
+                .join(", ");
+            const detalheArqs = listaAnexos ? ` (${listaAnexos})` : "";
 
             db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioNome} anexou arquivo(s) no card "${tituloCard}"`]);
             
@@ -588,7 +627,7 @@ router.post("/kanban/anexos/:id", isLogged, uploadKanban.array("anexo"), (req, r
 router.delete("/kanban/anexos/:id", isLogged, (req, res) => {
     const anexoId = req.params.id;
 
-    db.query("SELECT card_id, nome_arquivo, nome_original FROM kanban_anexos WHERE id = ?", [anexoId], (err, results) => {
+    db.query("SELECT card_id, nome_arquivo, nome_original, tipo FROM kanban_anexos WHERE id = ?", [anexoId], (err, results) => {
         if (err || results.length === 0) return res.status(404).send("Anexo não encontrado");
 
         const anexo = results[0];
@@ -605,17 +644,17 @@ router.delete("/kanban/anexos/:id", isLogged, (req, res) => {
             db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, rows) => {
                 const tituloCard = (rows && rows.length > 0 && rows[0].titulo) ? rows[0].titulo : "Sem título";
                 const usuarioNome = req.session.user ? req.session.user.nome : 'Sistema';
-                const nomeArq = anexo.nome_original ? `"${anexo.nome_original}" ` : "";
+                const detalheAnexo = formatarDetalheAnexo(anexo.nome_original, anexo.nome_arquivo, anexo.tipo);
 
                 db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioNome} removeu um anexo do card "${tituloCard}"`]);
                 
-                registrarLogSistema(usuarioNome, 'Anexo Excluído', 'Kanban Cards', `Anexo ID ${anexoId} ${nomeArq}removido do Card ID ${cardId} ("${tituloCard}").`);
+                registrarLogSistema(usuarioNome, 'Anexo Excluído', 'Kanban Cards', `Anexo ID ${anexoId} (${detalheAnexo}) removido do Card ID ${cardId} ("${tituloCard}").`);
 
                 const gerenciarSessoes = req.app.get("gerenciarSessoes");
                 if (gerenciarSessoes) {
                     gerenciarSessoes.atualizarPorSessao(
                         req.sessionID,
-                        `Excluiu o anexo ${nomeArq}do card #${cardId} ("${tituloCard}")`,
+                        `Excluiu o anexo ${detalheAnexo} do card #${cardId} ("${tituloCard}")`,
                         "Kanban"
                     );
                 }

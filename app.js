@@ -415,9 +415,68 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
 };
 
 // =========================================================================
-// RASTREAMENTO DE USUÁRIOS CONECTADOS E DESCONEXÃO REMOTA
+// RASTREAMENTO DE USUÁRIOS CONECTADOS, HISTÓRICO POR USUÁRIO E DESCONEXÃO
 // =========================================================================
 const sessoesAtivas = new Map();
+
+let tabelaLogsAtividadeCriada = false;
+
+async function garantirTabelaLogsAtividade() {
+    if (tabelaLogsAtividadeCriada) return;
+    await db.promise().query(`
+        CREATE TABLE IF NOT EXISTS usuarios_logs_atividade (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            usuario_id INT NULL,
+            usuario_nome VARCHAR(255) NOT NULL,
+            usuario_email VARCHAR(255) NULL,
+            tipo_usuario VARCHAR(100) NULL,
+            session_id VARCHAR(128) NULL,
+            modulo VARCHAR(100) NOT NULL,
+            acao TEXT NOT NULL,
+            tipo_acao VARCHAR(30) DEFAULT 'acao',
+            dispositivo_resumo VARCHAR(120) NULL,
+            dispositivo_os VARCHAR(60) NULL,
+            dispositivo_navegador VARCHAR(60) NULL,
+            dispositivo_tipo VARCHAR(30) NULL,
+            ip VARCHAR(64) NULL,
+            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_ula_usuario_id (usuario_id),
+            INDEX idx_ula_usuario_nome (usuario_nome),
+            INDEX idx_ula_criado_em (criado_em)
+        )
+    `);
+    tabelaLogsAtividadeCriada = true;
+}
+
+async function registrarAtividadeUsuarioDB(sessaoObj, acao, modulo, tipoAcao = "acao") {
+    if (!sessaoObj || !sessaoObj.nome || !acao) return;
+    try {
+        await garantirTabelaLogsAtividade();
+        const disp = sessaoObj.dispositivo || {};
+        await db.promise().query(
+            `INSERT INTO usuarios_logs_atividade
+                (usuario_id, usuario_nome, usuario_email, tipo_usuario, session_id, modulo, acao, tipo_acao, dispositivo_resumo, dispositivo_os, dispositivo_navegador, dispositivo_tipo, ip)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                sessaoObj.userId || null,
+                sessaoObj.nome,
+                sessaoObj.email || null,
+                sessaoObj.tipo_usuario || null,
+                sessaoObj.sessionId || null,
+                modulo || sessaoObj.ultimoModulo || "Sistema",
+                acao,
+                tipoAcao,
+                disp.resumo || null,
+                disp.os || null,
+                disp.navegador || null,
+                disp.tipo || null,
+                disp.ip || null
+            ]
+        );
+    } catch (err) {
+        console.error("Erro ao gravar histórico de atividade do usuário:", err);
+    }
+}
 
 const MAPA_MODULOS_ECOFLOW = [
     { prefixo: "/home", nome: "Início" },
@@ -656,7 +715,7 @@ const gerenciarSessoes = {
         req.session.loginEm = req.session.loginEm || agora;
         const dispositivo = detectarDispositivoSessao(req);
 
-        sessoesAtivas.set(req.sessionID, {
+        const registro = {
             sessionId: req.sessionID,
             userId: u.id,
             nome: u.nome || "Usuário",
@@ -667,10 +726,13 @@ const gerenciarSessoes = {
             loginEm: req.session.loginEm,
             ultimoModulo: "Início",
             ultimaAcao: "Fez login no sistema",
-            ultimaAcaoTipo: "acao",
+            ultimaAcaoTipo: "login",
             ultimaAcaoEm: Date.now(),
             ultimaAtividade: agora
-        });
+        };
+
+        sessoesAtivas.set(req.sessionID, registro);
+        registrarAtividadeUsuarioDB(registro, "Fez login no sistema", "Início", "login");
         emitirAtualizacaoSessoes();
     },
 
@@ -725,11 +787,16 @@ const gerenciarSessoes = {
                 const isFetchBackground = req.xhr || req.headers["sec-fetch-dest"] === "empty";
                 const acaoRecenteNoMesmoModulo =
                     mesmoModulo &&
-                    atual.ultimaAcaoTipo === "acao" &&
+                    (atual.ultimaAcaoTipo === "acao" || atual.ultimaAcaoTipo === "login") &&
                     (agoraMs - (atual.ultimaAcaoEm || 0) < 8000);
+                const navegacaoDuplicada =
+                    tipo === "navegacao" &&
+                    mesmoModulo &&
+                    atual.ultimaAcao === texto &&
+                    (agoraMs - (atual.ultimaAcaoEm || 0) < 10000);
 
                 // Não sobrescreve uma ação literal com "Acessou..." por causa de redirect ou refetch no mesmo módulo
-                if (tipo === "navegacao" && mesmoModulo && (isRedirectPosAcao || isFetchBackground || acaoRecenteNoMesmoModulo)) {
+                if ((tipo === "navegacao" && mesmoModulo && (isRedirectPosAcao || isFetchBackground || acaoRecenteNoMesmoModulo)) || navegacaoDuplicada) {
                     // Mantém a última ação literal preservada
                 } else {
                     atual.ultimoModulo = modulo;
@@ -737,6 +804,7 @@ const gerenciarSessoes = {
                     atual.ultimaAcaoTipo = tipo;
                     atual.ultimaAcaoEm = agoraMs;
                     mudou = true;
+                    registrarAtividadeUsuarioDB(atual, texto, modulo, tipo);
                 }
             }
         }
@@ -757,6 +825,7 @@ const gerenciarSessoes = {
         atual.ultimaAcaoEm = Date.now();
         atual.ultimaAtividade = new Date().toISOString();
         sessoesAtivas.set(sessionId, atual);
+        registrarAtividadeUsuarioDB(atual, acao, modulo || atual.ultimoModulo, "acao");
         emitirAtualizacaoSessoes();
     },
 
@@ -765,7 +834,7 @@ const gerenciarSessoes = {
         const alvo = String(nomeUsuario).trim().toLowerCase();
         const agoraIso = new Date().toISOString();
         const agoraMs = Date.now();
-        let alterou = false;
+        let sessaoPrincipal = null;
 
         for (const [sid, s] of sessoesAtivas.entries()) {
             if (String(s.nome || "").trim().toLowerCase() === alvo) {
@@ -775,13 +844,23 @@ const gerenciarSessoes = {
                 s.ultimaAcaoEm = agoraMs;
                 s.ultimaAtividade = agoraIso;
                 sessoesAtivas.set(sid, s);
-                alterou = true;
+                if (!sessaoPrincipal) sessaoPrincipal = s;
             }
         }
-        if (alterou) emitirAtualizacaoSessoes();
+
+        if (sessaoPrincipal) {
+            registrarAtividadeUsuarioDB(sessaoPrincipal, acao, modulo || sessaoPrincipal.ultimoModulo, "acao");
+            emitirAtualizacaoSessoes();
+        } else {
+            registrarAtividadeUsuarioDB({ nome: nomeUsuario }, acao, modulo || "Sistema", "acao");
+        }
     },
 
-    removerSessao(sessionId) {
+    removerSessao(sessionId, motivo = null) {
+        const atual = sessoesAtivas.get(sessionId);
+        if (atual && motivo) {
+            registrarAtividadeUsuarioDB(atual, motivo, atual.ultimoModulo || "Sistema", "logout");
+        }
         if (sessoesAtivas.delete(sessionId)) {
             emitirAtualizacaoSessoes();
         }
@@ -843,7 +922,7 @@ app.post("/api/sessoes-ativas/desconectar", async (req, res) => {
             return res.status(500).json({ success: false, message: "Erro ao desconectar o usuário." });
         }
 
-        gerenciarSessoes.removerSessao(sessionId);
+        gerenciarSessoes.removerSessao(sessionId, `Desconectado remotamente por ${req.session.user.nome}`);
         io.emit("sessao:forcar_logout", { sessionId, userId: alvo ? alvo.userId : null });
 
         const dispTxt = alvo && alvo.dispositivo ? ` (${alvo.dispositivo.resumo})` : "";
@@ -856,6 +935,242 @@ app.post("/api/sessoes-ativas/desconectar", async (req, res) => {
 
         return res.json({ success: true, message: "Usuário desconectado com sucesso." });
     });
+});
+
+// API (Admin): Baixar histórico completo do usuário em JSON agrupado por data
+app.get("/api/sessoes-ativas/logs", async (req, res) => {
+    if (!req.session || !req.session.user || req.session.user.tipo_usuario !== "admin") {
+        return res.status(403).json({ success: false, message: "Acesso restrito a administradores." });
+    }
+
+    const userIdParam = req.query.userId ? parseInt(req.query.userId, 10) : null;
+    const nomeParam = String(req.query.nome || "").trim();
+
+    if (!userIdParam && !nomeParam) {
+        return res.status(400).json({ success: false, message: "Usuário não informado." });
+    }
+
+    try {
+        await garantirTabelaLogsAtividade();
+        const dbPromise = db.promise();
+
+        // 1. Dados cadastrais do usuário
+        let usuarioInfo = {
+            id: userIdParam || null,
+            nome: nomeParam || "Usuário",
+            email: null,
+            perfil: null
+        };
+
+        if (userIdParam) {
+            const [uRows] = await dbPromise.query(
+                "SELECT id, nome, email, tipo_usuario FROM usuarios WHERE id = ? LIMIT 1",
+                [userIdParam]
+            );
+            if (uRows && uRows.length > 0) {
+                usuarioInfo = {
+                    id: uRows[0].id,
+                    nome: uRows[0].nome,
+                    email: uRows[0].email,
+                    perfil: uRows[0].tipo_usuario
+                };
+            }
+        } else if (nomeParam) {
+            const [uRows] = await dbPromise.query(
+                "SELECT id, nome, email, tipo_usuario FROM usuarios WHERE nome = ? LIMIT 1",
+                [nomeParam]
+            );
+            if (uRows && uRows.length > 0) {
+                usuarioInfo = {
+                    id: uRows[0].id,
+                    nome: uRows[0].nome,
+                    email: uRows[0].email,
+                    perfil: uRows[0].tipo_usuario
+                };
+            }
+        }
+
+        // 2. Busca registros detalhados da tabela usuarios_logs_atividade
+        let queryLogs = "SELECT * FROM usuarios_logs_atividade WHERE ";
+        let paramsLogs = [];
+
+        if (usuarioInfo.id && usuarioInfo.nome) {
+            queryLogs += "(usuario_id = ? OR (usuario_id IS NULL AND usuario_nome = ?))";
+            paramsLogs = [usuarioInfo.id, usuarioInfo.nome];
+        } else if (usuarioInfo.id) {
+            queryLogs += "usuario_id = ?";
+            paramsLogs = [usuarioInfo.id];
+        } else {
+            queryLogs += "usuario_nome = ?";
+            paramsLogs = [usuarioInfo.nome];
+        }
+        queryLogs += " ORDER BY criado_em ASC, id ASC";
+
+        const [rowsAtividade] = await dbPromise.query(queryLogs, paramsLogs);
+
+        // 3. Aproveita registros antigos de logs_sistema anteriores ao primeiro log detalhado (sem duplicar)
+        let rowsLegado = [];
+        try {
+            if (usuarioInfo.nome) {
+                const primeiraDataDetalhada = rowsAtividade.length > 0 ? rowsAtividade[0].criado_em : null;
+                if (primeiraDataDetalhada) {
+                    const [antigos] = await dbPromise.query(
+                        "SELECT * FROM logs_sistema WHERE usuario_nome = ? AND data_hora < ? ORDER BY data_hora ASC, id ASC",
+                        [usuarioInfo.nome, primeiraDataDetalhada]
+                    );
+                    rowsLegado = antigos || [];
+                } else {
+                    const [antigos] = await dbPromise.query(
+                        "SELECT * FROM logs_sistema WHERE usuario_nome = ? ORDER BY data_hora ASC, id ASC",
+                        [usuarioInfo.nome]
+                    );
+                    rowsLegado = antigos || [];
+                }
+            }
+        } catch (errLegado) {
+            // Ignora caso logs_sistema ainda não exista
+        }
+
+        const formatarPartesBR = (dataValor) => {
+            const dt = new Date(dataValor);
+            if (isNaN(dt.getTime())) {
+                return { chaveOrdem: "0000-00-00", dataBR: "Sem data", horario: "00:00:00" };
+            }
+            const partes = new Intl.DateTimeFormat("pt-BR", {
+                timeZone: "America/Sao_Paulo",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: false
+            }).formatToParts(dt);
+
+            const get = (type) => (partes.find(p => p.type === type) || {}).value || "00";
+            const dia = get("day");
+            const mes = get("month");
+            const ano = get("year");
+            const hora = get("hour");
+            const min = get("minute");
+            const seg = get("second");
+
+            return {
+                chaveOrdem: `${ano}-${mes}-${dia}`,
+                dataBR: `${dia}/${mes}/${ano}`,
+                horario: `${hora}:${min}:${seg}`
+            };
+        };
+
+        const todosEventos = [];
+
+        rowsLegado.forEach(r => {
+            todosEventos.push({
+                criado_em: r.data_hora,
+                modulo: r.modulo || "Sistema",
+                acao: r.detalhes ? `${r.acao}: ${r.detalhes}` : (r.acao || "Ação registrada"),
+                tipo: "auditoria_anterior",
+                dispositivo: {
+                    resumo: "Não registrado (log anterior)",
+                    sistema: null,
+                    navegador: null,
+                    tipo: null,
+                    ip: null
+                }
+            });
+        });
+
+        rowsAtividade.forEach(r => {
+            todosEventos.push({
+                criado_em: r.criado_em,
+                modulo: r.modulo || "Sistema",
+                acao: r.acao,
+                tipo: r.tipo_acao || "acao",
+                dispositivo: {
+                    resumo: r.dispositivo_resumo || "Não identificado",
+                    sistema: r.dispositivo_os || null,
+                    navegador: r.dispositivo_navegador || null,
+                    tipo: r.dispositivo_tipo || null,
+                    ip: r.ip || null
+                }
+            });
+        });
+
+        todosEventos.sort((a, b) => new Date(a.criado_em).getTime() - new Date(b.criado_em).getTime());
+
+        // 4. Agrupa por data (chaves mais recentes primeiro; registros em ordem cronológica dentro do dia)
+        const gruposTemp = new Map();
+
+        todosEventos.forEach(ev => {
+            const { chaveOrdem, dataBR, horario } = formatarPartesBR(ev.criado_em);
+            if (!gruposTemp.has(chaveOrdem)) {
+                gruposTemp.set(chaveOrdem, {
+                    dataBR,
+                    dispositivosSet: new Set(),
+                    ultimo_modulo_acessado: ev.modulo,
+                    registros: []
+                });
+            }
+
+            const grupo = gruposTemp.get(chaveOrdem);
+            grupo.ultimo_modulo_acessado = ev.modulo;
+
+            const dispLabel = ev.dispositivo.ip
+                ? `${ev.dispositivo.resumo} (IP: ${ev.dispositivo.ip})`
+                : ev.dispositivo.resumo;
+            if (dispLabel) grupo.dispositivosSet.add(dispLabel);
+
+            grupo.registros.push({
+                horario,
+                modulo: ev.modulo,
+                acao: ev.acao,
+                tipo: ev.tipo,
+                dispositivo: ev.dispositivo
+            });
+        });
+
+        const historicoPorData = {};
+        const datasOrdenadasDesc = Array.from(gruposTemp.keys()).sort((a, b) => b.localeCompare(a));
+
+        datasOrdenadasDesc.forEach(chaveOrdem => {
+            const g = gruposTemp.get(chaveOrdem);
+            historicoPorData[g.dataBR] = {
+                total_acoes: g.registros.length,
+                ultimo_modulo_acessado: g.ultimo_modulo_acessado,
+                dispositivos_utilizados: Array.from(g.dispositivosSet),
+                registros: g.registros
+            };
+        });
+
+        const agoraFmt = formatarPartesBR(new Date());
+        const resultado = {
+            usuario: {
+                id: usuarioInfo.id,
+                nome: usuarioInfo.nome,
+                email: usuarioInfo.email,
+                perfil: usuarioInfo.perfil ? String(usuarioInfo.perfil).replace(/_/g, " ").toUpperCase() : null
+            },
+            gerado_em: `${agoraFmt.dataBR} às ${agoraFmt.horario}`,
+            total_registros: todosEventos.length,
+            historico_por_data: historicoPorData
+        };
+
+        const nomeArquivoSlug = String(usuarioInfo.nome || "usuario")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-zA-Z0-9]+/g, "_")
+            .replace(/^_+|_+$/g, "")
+            .toLowerCase();
+
+        const nomeArquivo = `logs_${nomeArquivoSlug || "usuario"}_${agoraFmt.chaveOrdem}.json`;
+
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${nomeArquivo}"`);
+        return res.send(JSON.stringify(resultado, null, 2));
+    } catch (err) {
+        console.error("Erro ao exportar logs do usuário:", err);
+        return res.status(500).json({ success: false, message: "Erro interno ao gerar o arquivo de logs." });
+    }
 });
 
 //---------------------------------------------------ROTAS DO SISTEMA---------------------------------------------------

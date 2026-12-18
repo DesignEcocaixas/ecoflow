@@ -1046,6 +1046,10 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                 ? 'fa-mobile-screen-button text-info'
                 : (disp.tipo === 'tablet' ? 'fa-tablet-screen-button text-warning' : 'fa-desktop text-accent');
 
+            const btnBaixarLogs = \`<button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white py-1 px-2 fw-bold shadow-sm" style="font-size: 0.72rem;" data-user-id="\${s.userId || ''}" data-user-nome="\${nomeSeguro}" onclick="baixarLogsUsuario(this)" title="Baixar histórico completo do usuário em JSON">
+                       <i class="fa-solid fa-file-arrow-down text-accent me-1"></i> Baixar logs
+                   </button>\`;
+
             const btnDesconectar = isAtual
                 ? \`<span class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.68rem;">Sessão atual</span>\`
                 : \`<button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 fw-bold shadow-sm" style="font-size: 0.72rem;" onclick="abrirModalDesconectar('\${sidSeguro}', '\${nomeSeguro.replace(/'/g, "\\\\'")}', '\${dispResumo.replace(/'/g, "\\\\'")}')">
@@ -1091,7 +1095,10 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                         <small class="text-muted" style="font-size: 0.65rem;">Atividade: \${formatarDataHoraSessao(s.ultimaAtividade)}</small>
                     </td>
                     <td class="py-2 px-3 text-end text-nowrap">
-                        \${btnDesconectar}
+                        <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                            \${btnBaixarLogs}
+                            \${btnDesconectar}
+                        </div>
                     </td>
                 </tr>\`;
         }).join('');
@@ -1107,6 +1114,56 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
             }
         } catch (err) {
             console.error("Erro ao carregar usuários conectados:", err);
+        }
+    }
+
+    async function baixarLogsUsuario(btn) {
+        if (!btn) return;
+        const userId = btn.dataset.userId || '';
+        const userNome = btn.dataset.userNome || '';
+        if (!userId && !userNome) return;
+
+        const htmlOriginal = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-accent me-1"></i> Gerando...';
+
+        try {
+            const params = new URLSearchParams();
+            if (userId) params.append('userId', userId);
+            if (userNome) params.append('nome', userNome);
+
+            const resp = await fetch('/api/sessoes-ativas/logs?' + params.toString());
+            if (!resp.ok) {
+                let msgErro = 'Não foi possível gerar os logs.';
+                try {
+                    const errJson = await resp.json();
+                    if (errJson && errJson.message) msgErro = errJson.message;
+                } catch {}
+                mostrarToast('erro', 'Erro', msgErro);
+                return;
+            }
+
+            const blob = await resp.blob();
+            const disposition = resp.headers.get('Content-Disposition') || '';
+            const matchNome = disposition.match(/filename="([^"]+)"/i);
+            const nomeArquivo = matchNome ? matchNome[1] : 'logs_usuario.json';
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = nomeArquivo;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+
+            mostrarToast('sucesso', 'Download Concluído!', 'Histórico de ' + (userNome || 'usuário') + ' baixado em JSON.');
+        } catch (err) {
+            console.error('Erro ao baixar logs do usuário:', err);
+            mostrarToast('erro', 'Erro de Conexão', 'Falha ao baixar o arquivo de logs.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = htmlOriginal;
         }
     }
 

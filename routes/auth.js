@@ -74,7 +74,7 @@ router.get("/logout", (req, res) => {
             console.error("Erro ao encerrar sessão:", err);
         }
         if (gerenciarSessoes && sid) {
-            gerenciarSessoes.removerSessao(sid);
+            gerenciarSessoes.removerSessao(sid, "Saiu do sistema");
         }
         res.clearCookie("ecoflow_cookie");
         res.clearCookie("connect.sid");

@@ -478,6 +478,40 @@ async function registrarAtividadeUsuarioDB(sessaoObj, acao, modulo, tipoAcao = "
     }
 }
 
+const cacheNomesEspacos = new Map();
+
+async function carregarCacheEspacos() {
+    try {
+        const [rows] = await db.promise().query("SELECT id, nome FROM espacos_trabalho");
+        (rows || []).forEach(r => cacheNomesEspacos.set(String(r.id), r.nome));
+    } catch (err) {
+        console.error("Erro ao carregar nomes dos espaços de trabalho:", err);
+    }
+}
+carregarCacheEspacos();
+
+async function obterNomeEspaco(espacoId) {
+    if (!espacoId) return null;
+    const chave = String(espacoId);
+    if (cacheNomesEspacos.has(chave)) return cacheNomesEspacos.get(chave);
+    try {
+        const [rows] = await db.promise().query("SELECT nome FROM espacos_trabalho WHERE id = ? LIMIT 1", [espacoId]);
+        if (rows && rows.length > 0 && rows[0].nome) {
+            cacheNomesEspacos.set(chave, rows[0].nome);
+            return rows[0].nome;
+        }
+    } catch (err) {
+        console.error("Erro ao buscar nome do espaço:", err);
+    }
+    return null;
+}
+
+function formatarLabelEspaco(espacoId, prefixo = "Workspace") {
+    if (!espacoId) return prefixo;
+    const nome = cacheNomesEspacos.get(String(espacoId));
+    return nome ? `${prefixo} ID ${espacoId} (${nome})` : `${prefixo} ID ${espacoId}`;
+}
+
 const MAPA_MODULOS_ECOFLOW = [
     { prefixo: "/home", nome: "Início" },
     { prefixo: "/caderno-entregas", nome: "Caderno de Entregas" },
@@ -596,12 +630,16 @@ function descreverAcaoHttp(req, modulo) {
         return { texto: "Atualizou os dados do próprio perfil", tipo: "acao" };
     }
     if (p.includes("/espacos-trabalho/wallpaper/")) {
+        const matchEsp = p.match(/\/wallpaper\/(\d+)/);
+        const espLabel = matchEsp ? formatarLabelEspaco(matchEsp[1], "Espaço") : "Workspace";
         const removendo = req.body && req.body.clear === "1";
-        return { texto: removendo ? "Removeu o papel de parede do Workspace" : "Alterou o papel de parede do Workspace", tipo: "acao" };
+        return { texto: removendo ? `Removeu o papel de parede do ${espLabel}` : `Alterou o papel de parede do ${espLabel}`, tipo: "acao" };
     }
     if (p.includes("/espacos-trabalho/percas/")) {
+        const matchEsp = p.match(/\/percas\/(\d+)/);
+        const espLabel = matchEsp ? formatarLabelEspaco(matchEsp[1], "Espaço") : "Workspace";
         const ativo = req.body && req.body.percas_ativo === "1";
-        return { texto: ativo ? "Ativou o controle de percas no Workspace" : "Desativou o controle de percas no Workspace", tipo: "acao" };
+        return { texto: ativo ? `Ativou o controle de percas no ${espLabel}` : `Desativou o controle de percas no ${espLabel}`, tipo: "acao" };
     }
 
     // Ações genéricas literais para qualquer módulo
@@ -642,6 +680,11 @@ function descreverAcaoHttp(req, modulo) {
     if (q.busca || q.pesquisa || q.search) {
         const termo = String(q.busca || q.pesquisa || q.search).trim().slice(0, 35);
         return { texto: `Pesquisou "${termo}" em ${modulo}`, tipo: "acao" };
+    }
+
+    if (p === "/kanban" && req.query && req.query.espaco_id) {
+        const espLabel = formatarLabelEspaco(req.query.espaco_id, "Espaço");
+        return { texto: `Acessou Kanban - ${espLabel}`, tipo: "navegacao" };
     }
 
     return { texto: `Acessou ${modulo}`, tipo: "navegacao" };
@@ -1062,13 +1105,29 @@ app.get("/api/sessoes-ativas/logs", async (req, res) => {
             };
         };
 
+        // Carrega o mapa de espaços para exibir "(Nome do Espaço)" inclusive nos logs antigos já salvos
+        const [espacosRows] = await dbPromise.query("SELECT id, nome FROM espacos_trabalho");
+        const mapaEspacos = new Map((espacosRows || []).map(e => [String(e.id), e.nome]));
+        (espacosRows || []).forEach(e => cacheNomesEspacos.set(String(e.id), e.nome));
+
+        const enriquecerTextoEspaco = (texto) => {
+            return String(texto || "").replace(
+                /(Workspace|Espa[cç]o(?:\s+de\s+Trabalho)?)\s+ID:?\s*(\d+)(?!\s*\()/gi,
+                (match, _prefixo, idStr) => {
+                    const nomeEsp = mapaEspacos.get(String(idStr));
+                    return nomeEsp ? `${match} (${nomeEsp})` : match;
+                }
+            );
+        };
+
         const todosEventos = [];
 
         rowsLegado.forEach(r => {
+            const acaoBruta = r.detalhes ? `${r.acao}: ${r.detalhes}` : (r.acao || "Ação registrada");
             todosEventos.push({
                 criado_em: r.data_hora,
                 modulo: r.modulo || "Sistema",
-                acao: r.detalhes ? `${r.acao}: ${r.detalhes}` : (r.acao || "Ação registrada"),
+                acao: enriquecerTextoEspaco(acaoBruta),
                 tipo: "auditoria_anterior",
                 dispositivo: {
                     resumo: "Não registrado (log anterior)",
@@ -1084,7 +1143,7 @@ app.get("/api/sessoes-ativas/logs", async (req, res) => {
             todosEventos.push({
                 criado_em: r.criado_em,
                 modulo: r.modulo || "Sistema",
-                acao: r.acao,
+                acao: enriquecerTextoEspaco(r.acao),
                 tipo: r.tipo_acao || "acao",
                 dispositivo: {
                     resumo: r.dispositivo_resumo || "Não identificado",
@@ -1388,19 +1447,28 @@ io.on("connection", (socket) => {
         const userPresenca = kanbanPresenca.get(socket.id);
         const usuarioNome = userPresenca ? userPresenca.nome : 'Usuário do Workspace';
 
-        db.query("SELECT titulo, espaco_id FROM kanban_colunas WHERE id = ?", [colunaId], (err, rows) => {
-            const tituloColuna = (rows && rows.length > 0) ? rows[0].titulo : `ID ${colunaId}`;
-            const espacoId = (rows && rows.length > 0) ? rows[0].espaco_id : '?';
+        db.query(
+            `SELECT kc.titulo, kc.espaco_id, et.nome AS espaco_nome
+             FROM kanban_colunas kc
+             LEFT JOIN espacos_trabalho et ON et.id = kc.espaco_id
+             WHERE kc.id = ?`,
+            [colunaId],
+            (err, rows) => {
+                const tituloColuna = (rows && rows.length > 0) ? rows[0].titulo : `ID ${colunaId}`;
+                const espacoId = (rows && rows.length > 0) ? rows[0].espaco_id : '?';
+                const espacoNome = (rows && rows.length > 0) ? rows[0].espaco_nome : null;
+                const espacoLabel = espacoNome ? `Workspace ID ${espacoId} (${espacoNome})` : `Workspace ID ${espacoId}`;
 
-            db.query("DELETE FROM kanban_colunas WHERE id = ?", [colunaId], (errDel) => {
-                if (errDel) return console.error(errDel);
-                
-                registrarLogSistema(usuarioNome, 'Exclusão', 'Kanban Colunas', `Apagou permanentemente a coluna "${tituloColuna}" do Workspace ID ${espacoId}.`);
-                atualizarSessaoDoSocket(userPresenca?.nome, `Excluiu a coluna "${tituloColuna}" do Kanban`);
+                db.query("DELETE FROM kanban_colunas WHERE id = ?", [colunaId], (errDel) => {
+                    if (errDel) return console.error(errDel);
+                    
+                    registrarLogSistema(usuarioNome, 'Exclusão', 'Kanban Colunas', `Apagou permanentemente a coluna "${tituloColuna}" do ${espacoLabel}.`);
+                    atualizarSessaoDoSocket(userPresenca?.nome, `Excluiu a coluna "${tituloColuna}" do ${espacoLabel}`);
 
-                io.emit("coluna_deletada", colunaId);
-            });
-        });
+                    io.emit("coluna_deletada", colunaId);
+                });
+            }
+        );
     });
 
     // =========================================================================
@@ -1420,10 +1488,12 @@ io.on("connection", (socket) => {
 
             const userPresenca = kanbanPresenca.get(socket.id);
             const usuarioNome = userPresenca ? userPresenca.nome : 'Usuário do Workspace';
+            const espacoNome = await obterNomeEspaco(espacoId);
+            const espacoLabel = espacoNome ? `Workspace ID ${espacoId} (${espacoNome})` : `Workspace ID ${espacoId}`;
 
             // Registar no log de auditoria
-            registrarLogSistema(usuarioNome, 'Reordenação', 'Kanban Colunas', `Reordenou a posição das colunas no Workspace ID ${espacoId}.`);
-            atualizarSessaoDoSocket(userPresenca?.nome, "Reordenou a posição das colunas no Kanban");
+            registrarLogSistema(usuarioNome, 'Reordenação', 'Kanban Colunas', `Reordenou a posição das colunas no ${espacoLabel}.`);
+            atualizarSessaoDoSocket(userPresenca?.nome, `Reordenou a posição das colunas no ${espacoLabel}`);
 
             // Avisa todos os clientes conectados para sincronizar visualmente
             io.emit('colunas_reordenadas', dados);

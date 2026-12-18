@@ -296,7 +296,12 @@ router.post("/kanban/relatorio", isLogged, async (req, res) => {
             csv += linhaArray.join(';') + '\n';
         });
 
-        registrarLogSistema(req.session.user.nome, 'Relatório Gerado', 'Kanban', `Relatório exportado para o Espaço de Trabalho ID: ${espaco_id}`);
+        const [[espacoInfo]] = await db.promise().query("SELECT nome FROM espacos_trabalho WHERE id = ? LIMIT 1", [espaco_id]);
+        const espacoLabel = espacoInfo && espacoInfo.nome
+            ? `Espaço de Trabalho ID: ${espaco_id} (${espacoInfo.nome})`
+            : `Espaço de Trabalho ID: ${espaco_id}`;
+
+        registrarLogSistema(req.session.user.nome, 'Relatório Gerado', 'Kanban', `Relatório exportado para o ${espacoLabel}`);
 
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="relatorio_kanban_espaco_${espaco_id}.csv"`);
@@ -384,8 +389,12 @@ router.post("/espacos-trabalho/percas/:id", isLogged, (req, res) => {
             console.error("Erro ao atualizar status de percas:", err);
             return res.status(500).json({ success: false });
         }
-        registrarLogSistema(req.session.user.nome, 'Status das Percas Atualizado', 'Espaço de Trabalho', `Status alterado para ${percasAtivo} no Espaço ID ${espacoId}.`);
-        res.json({ success: true });
+        db.query("SELECT nome FROM espacos_trabalho WHERE id = ? LIMIT 1", [espacoId], (errEsp, espRows) => {
+            const nomeEsp = (!errEsp && espRows && espRows.length > 0) ? espRows[0].nome : null;
+            const espacoLabel = nomeEsp ? `Espaço ID ${espacoId} (${nomeEsp})` : `Espaço ID ${espacoId}`;
+            registrarLogSistema(req.session.user.nome, 'Status das Percas Atualizado', 'Espaço de Trabalho', `Status alterado para ${percasAtivo} no ${espacoLabel}.`);
+            res.json({ success: true });
+        });
     });
 });
 

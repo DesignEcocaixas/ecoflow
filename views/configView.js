@@ -415,6 +415,7 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                               <thead style="position: sticky; top: 0; z-index: 1;">
                                   <tr>
                                       <th class="py-2 px-3 text-muted">Usuário</th>
+                                      <th class="py-2 px-3 text-muted text-nowrap">Dispositivo</th>
                                       <th class="py-2 px-3 text-muted text-nowrap">Login</th>
                                       <th class="py-2 px-3 text-muted text-nowrap">Último Módulo</th>
                                       <th class="py-2 px-3 text-muted">Última Ação</th>
@@ -423,7 +424,7 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                               </thead>
                               <tbody id="tabelaUsuariosConectados" class="border-top-0">
                                   <tr>
-                                      <td colspan="5" class="text-center text-muted py-4">
+                                      <td colspan="6" class="text-center text-muted py-4">
                                           <i class="fa-solid fa-spinner fa-spin text-accent me-2"></i> Carregando usuários conectados...
                                       </td>
                                   </tr>
@@ -524,7 +525,9 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                     <i class="fa-solid fa-right-from-bracket fa-3x text-danger mb-3"></i>
                     <h6 class="fw-bold text-white mb-2" style="font-size:0.9rem;">Desconectar Usuário?</h6>
                     <p class="text-muted mb-0" style="font-size:0.8rem;">
-                        A sessão de <b class="text-white" id="nomeUsuarioDesconectar"></b> será encerrada imediatamente.
+                        A sessão de <b class="text-white" id="nomeUsuarioDesconectar"></b>
+                        <span class="d-block mt-1 text-accent fw-semibold" id="dispositivoUsuarioDesconectar" style="font-size: 0.74rem;"></span>
+                        será encerrada imediatamente.
                     </p>
                     <input type="hidden" id="sessionIdDesconectar">
                 </div>
@@ -1018,7 +1021,7 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
         if (lista.length === 0) {
             tbody.innerHTML = \`
                 <tr>
-                    <td colspan="5" class="text-center text-muted py-4" style="font-size: 0.8rem;">
+                    <td colspan="6" class="text-center text-muted py-4" style="font-size: 0.8rem;">
                         <i class="fa-solid fa-user-slash opacity-50 me-2"></i> Nenhum usuário conectado no momento.
                     </td>
                 </tr>\`;
@@ -1036,9 +1039,16 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
             const acaoSegura = escapeHtmlWebhook(s.ultimaAcao || '-');
             const sidSeguro = escapeHtmlWebhook(s.sessionId || '');
 
+            const disp = s.dispositivo || {};
+            const dispResumo = escapeHtmlWebhook(disp.resumo || 'Dispositivo desconhecido');
+            const dispIp = escapeHtmlWebhook(disp.ip || '-');
+            const iconeDisp = disp.tipo === 'mobile'
+                ? 'fa-mobile-screen-button text-info'
+                : (disp.tipo === 'tablet' ? 'fa-tablet-screen-button text-warning' : 'fa-desktop text-accent');
+
             const btnDesconectar = isAtual
                 ? \`<span class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.68rem;">Sessão atual</span>\`
-                : \`<button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 fw-bold shadow-sm" style="font-size: 0.72rem;" onclick="abrirModalDesconectar('\${sidSeguro}', '\${nomeSeguro.replace(/'/g, "\\\\'")}')">
+                : \`<button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 fw-bold shadow-sm" style="font-size: 0.72rem;" onclick="abrirModalDesconectar('\${sidSeguro}', '\${nomeSeguro.replace(/'/g, "\\\\'")}', '\${dispResumo.replace(/'/g, "\\\\'")}')">
                        <i class="fa-solid fa-right-from-bracket me-1"></i> Desconectar
                    </button>\`;
 
@@ -1056,6 +1066,15 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
                                     \${isAtual ? '<span class="badge bg-success bg-opacity-10 text-accent border border-success border-opacity-50" style="font-size: 0.58rem;">Você</span>' : ''}
                                 </div>
                                 <span class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.58rem;">\${escapeHtmlWebhook(perfilTxt)}</span>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="py-2 px-3 text-nowrap">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="fa-solid \${iconeDisp}" style="font-size: 0.85rem; width: 16px; text-align: center;"></i>
+                            <div>
+                                <div class="text-white fw-medium" style="font-size: 0.75rem;">\${dispResumo}</div>
+                                <small class="text-muted" style="font-size: 0.64rem;">IP: \${dispIp}</small>
                             </div>
                         </div>
                     </td>
@@ -1091,9 +1110,11 @@ function configView(usuario, taxas = {}, historicoNotificacoes = []) {
         }
     }
 
-    function abrirModalDesconectar(sessionId, nomeUsuario) {
+    function abrirModalDesconectar(sessionId, nomeUsuario, dispositivoResumo) {
         document.getElementById('sessionIdDesconectar').value = sessionId;
         document.getElementById('nomeUsuarioDesconectar').innerText = nomeUsuario;
+        const dispEl = document.getElementById('dispositivoUsuarioDesconectar');
+        if (dispEl) dispEl.innerText = dispositivoResumo ? '(' + dispositivoResumo + ')' : '';
         bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDesconectarUsuario')).show();
     }
 

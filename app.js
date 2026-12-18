@@ -29,7 +29,7 @@ const sessionStore = new MySQLStore({
 }, db.promise()); // Usa a mesma promessa de conexão do banco
 
 // Configuração da sessão atualizada
-app.use(session({
+const sessionMiddleware = session({
     key: 'ecoflow_cookie',
     secret: process.env.SESSION_SECRET || 'secret_dev',
     store: sessionStore, // Define o MySQL como motor de gravação
@@ -38,7 +38,8 @@ app.use(session({
     cookie: {
         maxAge: 1000 * 60 * 60 * 12 // 12 horas
     }
-}));
+});
+app.use(sessionMiddleware);
 
 // ESCUDO DO DEV LAB (Safe Mode)
 app.use((req, res, next) => {
@@ -60,6 +61,12 @@ app.use((req, res, next) => {
 
 const io = new Server(server, {
     cors: { origin: "*" }
+});
+
+// Compartilha o sessionID da requisição HTTP com cada conexão Socket.IO
+io.use((socket, next) => {
+    const resDummy = { getHeader: () => {}, setHeader: () => {}, writeHead: () => {}, end: () => {} };
+    sessionMiddleware(socket.request, resDummy, next);
 });
 
 app.set("io", io);
@@ -157,7 +164,11 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
         }
 
         if (acaoLiteral) {
-            gerenciarSessoes.atualizarPorNomeUsuario(detalhes.usuario, acaoLiteral, "Kanban");
+            if (detalhes.sessionId) {
+                gerenciarSessoes.atualizarPorSessao(detalhes.sessionId, acaoLiteral, "Kanban");
+            } else {
+                gerenciarSessoes.atualizarPorNomeUsuario(detalhes.usuario, acaoLiteral, "Kanban");
+            }
         }
     }
 };
@@ -398,11 +409,6 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
             "INSERT INTO logs_sistema (usuario_nome, acao, modulo, detalhes) VALUES (?, ?, ?, ?)",
             [usuario || 'Sistema', acao, modulo, detalhes]
         );
-
-        const gerenciarSessoes = app.get("gerenciarSessoes");
-        if (gerenciarSessoes && usuario && usuario !== 'Sistema') {
-            gerenciarSessoes.atualizarPorNomeUsuario(usuario, `${acao}${detalhes ? ': ' + String(detalhes).slice(0, 80) : ''}`, modulo);
-        }
     } catch (err) {
         console.error("Falha ao registar log de auditoria:", err);
     }
@@ -582,6 +588,56 @@ function descreverAcaoHttp(req, modulo) {
     return { texto: `Acessou ${modulo}`, tipo: "navegacao" };
 }
 
+function detectarDispositivoSessao(req) {
+    const ua = String(req.headers["user-agent"] || "");
+    const rawIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "")
+        .split(",")[0]
+        .trim()
+        .replace(/^::ffff:/, "");
+
+    let os = "Desconhecido";
+    let tipo = "desktop";
+
+    if (/iPhone/i.test(ua)) {
+        os = "iPhone";
+        tipo = "mobile";
+    } else if (/iPad/i.test(ua)) {
+        os = "iPad";
+        tipo = "tablet";
+    } else if (/Android/i.test(ua)) {
+        os = "Android";
+        tipo = /Mobile/i.test(ua) ? "mobile" : "tablet";
+    } else if (/Windows/i.test(ua)) {
+        os = "Windows";
+        tipo = "desktop";
+    } else if (/Macintosh|Mac OS/i.test(ua)) {
+        os = "macOS";
+        tipo = "desktop";
+    } else if (/CrOS/i.test(ua)) {
+        os = "ChromeOS";
+        tipo = "desktop";
+    } else if (/Linux/i.test(ua)) {
+        os = "Linux";
+        tipo = "desktop";
+    }
+
+    let navegador = "Navegador";
+    if (/Edg\/|EdgA\/|EdgiOS\//i.test(ua)) navegador = "Edge";
+    else if (/OPR\/|Opera/i.test(ua)) navegador = "Opera";
+    else if (/SamsungBrowser/i.test(ua)) navegador = "Samsung Internet";
+    else if (/Firefox\/|FxiOS\//i.test(ua)) navegador = "Firefox";
+    else if (/CriOS\/|Chrome\//i.test(ua)) navegador = "Chrome";
+    else if (/Safari\//i.test(ua)) navegador = "Safari";
+
+    return {
+        os,
+        navegador,
+        tipo,
+        ip: rawIp || "-",
+        resumo: `${os} • ${navegador}`
+    };
+}
+
 function listarSessoesAtivas() {
     return Array.from(sessoesAtivas.values()).sort(
         (a, b) => new Date(b.ultimaAtividade).getTime() - new Date(a.ultimaAtividade).getTime()
@@ -598,6 +654,7 @@ const gerenciarSessoes = {
         const agora = new Date().toISOString();
         const u = req.session.user;
         req.session.loginEm = req.session.loginEm || agora;
+        const dispositivo = detectarDispositivoSessao(req);
 
         sessoesAtivas.set(req.sessionID, {
             sessionId: req.sessionID,
@@ -606,6 +663,7 @@ const gerenciarSessoes = {
             email: u.email || "",
             tipo_usuario: u.tipo_usuario || "admin",
             foto: u.foto || null,
+            dispositivo,
             loginEm: req.session.loginEm,
             ultimoModulo: "Início",
             ultimaAcao: "Fez login no sistema",
@@ -622,6 +680,7 @@ const gerenciarSessoes = {
         const agoraMs = Date.now();
         const u = req.session.user;
         if (!req.session.loginEm) req.session.loginEm = agoraIso;
+        const dispositivo = detectarDispositivoSessao(req);
 
         const caminho = req.path || "";
         const rotaIgnorada =
@@ -638,6 +697,7 @@ const gerenciarSessoes = {
                 email: u.email || "",
                 tipo_usuario: u.tipo_usuario || "admin",
                 foto: u.foto || null,
+                dispositivo,
                 loginEm: req.session.loginEm,
                 ultimoModulo: "Início",
                 ultimaAcao: "Sessão ativa",
@@ -649,6 +709,7 @@ const gerenciarSessoes = {
             atual.nome = u.nome || atual.nome;
             atual.foto = u.foto || atual.foto;
             atual.tipo_usuario = u.tipo_usuario || atual.tipo_usuario;
+            atual.dispositivo = dispositivo;
             atual.ultimaAtividade = agoraIso;
         }
 
@@ -785,11 +846,12 @@ app.post("/api/sessoes-ativas/desconectar", async (req, res) => {
         gerenciarSessoes.removerSessao(sessionId);
         io.emit("sessao:forcar_logout", { sessionId, userId: alvo ? alvo.userId : null });
 
+        const dispTxt = alvo && alvo.dispositivo ? ` (${alvo.dispositivo.resumo})` : "";
         await registrarLogSistema(
             req.session.user.nome,
             "Desconexão Remota",
             "Configurações",
-            `Desconectou o usuário ${alvo ? alvo.nome : sessionId} do sistema.`
+            `Desconectou o usuário ${alvo ? alvo.nome : sessionId}${dispTxt} do sistema.`
         );
 
         return res.json({ success: true, message: "Usuário desconectado com sucesso." });
@@ -912,15 +974,22 @@ io.on("connection", (socket) => {
     });
     // =======================================================
 
+    const atualizarSessaoDoSocket = (nomeFallback, acao, modulo = "Kanban") => {
+        const sid = socket.request && socket.request.sessionID;
+        if (sid && sessoesAtivas.has(sid)) {
+            gerenciarSessoes.atualizarPorSessao(sid, acao, modulo);
+        } else if (nomeFallback) {
+            gerenciarSessoes.atualizarPorNomeUsuario(nomeFallback, acao, modulo);
+        }
+    };
+
     // CRIAR NOVA ETIQUETA
     socket.on("nova_etiqueta", (dados) => {
         const userPresenca = kanbanPresenca.get(socket.id);
         db.query("INSERT INTO kanban_etiquetas (espaco_id, nome, cor) VALUES (?, ?, ?)", 
         [dados.espaco_id, dados.nome, dados.cor], (err, result) => {
             if (!err) {
-                if (userPresenca && userPresenca.nome) {
-                    gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Adicionou a etiqueta "${dados.nome}" no Kanban`, "Kanban");
-                }
+                atualizarSessaoDoSocket(userPresenca?.nome, `Adicionou a etiqueta "${dados.nome}" no Kanban`);
                 io.emit("nova_etiqueta_criada", { 
                     id: result.insertId, 
                     espaco_id: dados.espaco_id, 
@@ -944,9 +1013,7 @@ io.on("connection", (socket) => {
             db.query("DELETE FROM kanban_etiquetas WHERE id = ?", [id], (errDel) => {
                 if (!errDel) {
                     registrarLogSistema(usuarioNome, 'Exclusão', 'Kanban Etiquetas', `Apagou a etiqueta "${nomeEtiqueta}".`);
-                    if (userPresenca && userPresenca.nome) {
-                        gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Excluiu a etiqueta "${nomeEtiqueta}" no Kanban`, "Kanban");
-                    }
+                    atualizarSessaoDoSocket(userPresenca?.nome, `Excluiu a etiqueta "${nomeEtiqueta}" no Kanban`);
                     io.emit("etiqueta_deletada_global", id);
                 } else {
                     console.error("Erro ao deletar etiqueta:", errDel);
@@ -965,9 +1032,7 @@ io.on("connection", (socket) => {
                 [dados.titulo, ordem, dados.cor, dados.espaco_id], (err, insertRes) => {
                     if (err) return console.error(err);
 
-                    if (userPresenca && userPresenca.nome) {
-                        gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Adicionou a coluna "${dados.titulo}" no Kanban`, "Kanban");
-                    }
+                    atualizarSessaoDoSocket(userPresenca?.nome, `Adicionou a coluna "${dados.titulo}" no Kanban`);
 
                     io.emit("coluna_criada", {
                         id: insertRes.insertId,
@@ -987,9 +1052,7 @@ io.on("connection", (socket) => {
             const nomeCol = (rows && rows.length > 0) ? rows[0].titulo : `#${dados.colunaId}`;
             db.query("UPDATE kanban_colunas SET cor = ? WHERE id = ?", [dados.cor, dados.colunaId], (err) => {
                 if (err) return console.error(err);
-                if (userPresenca && userPresenca.nome) {
-                    gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Alterou a cor da coluna "${nomeCol}" no Kanban`, "Kanban");
-                }
+                atualizarSessaoDoSocket(userPresenca?.nome, `Alterou a cor da coluna "${nomeCol}" no Kanban`);
                 io.emit("cor_coluna_atualizada", dados);
             });
         });
@@ -1000,9 +1063,7 @@ io.on("connection", (socket) => {
         const userPresenca = kanbanPresenca.get(socket.id);
         db.query("UPDATE kanban_colunas SET titulo = ? WHERE id = ?", [dados.titulo, dados.colunaId], (err) => {
             if (err) return console.error(err);
-            if (userPresenca && userPresenca.nome) {
-                gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Renomeou uma coluna para "${dados.titulo}" no Kanban`, "Kanban");
-            }
+            atualizarSessaoDoSocket(userPresenca?.nome, `Renomeou uma coluna para "${dados.titulo}" no Kanban`);
             io.emit("titulo_coluna_atualizado", dados);
         });
     });
@@ -1020,9 +1081,7 @@ io.on("connection", (socket) => {
                 if (errDel) return console.error(errDel);
                 
                 registrarLogSistema(usuarioNome, 'Exclusão', 'Kanban Colunas', `Apagou permanentemente a coluna "${tituloColuna}" do Workspace ID ${espacoId}.`);
-                if (userPresenca && userPresenca.nome) {
-                    gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, `Excluiu a coluna "${tituloColuna}" do Kanban`, "Kanban");
-                }
+                atualizarSessaoDoSocket(userPresenca?.nome, `Excluiu a coluna "${tituloColuna}" do Kanban`);
 
                 io.emit("coluna_deletada", colunaId);
             });
@@ -1049,9 +1108,7 @@ io.on("connection", (socket) => {
 
             // Registar no log de auditoria
             registrarLogSistema(usuarioNome, 'Reordenação', 'Kanban Colunas', `Reordenou a posição das colunas no Workspace ID ${espacoId}.`);
-            if (userPresenca && userPresenca.nome) {
-                gerenciarSessoes.atualizarPorNomeUsuario(userPresenca.nome, "Reordenou a posição das colunas no Kanban", "Kanban");
-            }
+            atualizarSessaoDoSocket(userPresenca?.nome, "Reordenou a posição das colunas no Kanban");
 
             // Avisa todos os clientes conectados para sincronizar visualmente
             io.emit('colunas_reordenadas', dados);
@@ -1073,7 +1130,7 @@ io.on("connection", (socket) => {
                     registrarRastreioCard(
                         "CRIADO",
                         `Card #${newId} ("${dados.titulo}") criado na coluna "${nomeColuna}" por ${usuarioCriador}`,
-                        { card_id: newId, titulo: dados.titulo, coluna_id: dados.colunaId, coluna_nome: nomeColuna, usuario: usuarioCriador }
+                        { card_id: newId, titulo: dados.titulo, coluna_id: dados.colunaId, coluna_nome: nomeColuna, usuario: usuarioCriador, sessionId: socket.request?.sessionID || null }
                     );
                 });
 
@@ -1124,7 +1181,8 @@ io.on("connection", (socket) => {
                     titulo: tituloCard,
                     coluna_origem: { id: colOrigemId, nome: colOrigemNome },
                     coluna_destino: { id: dados.novaColunaId, nome: dados.nomeColuna || null },
-                    usuario: dados.usuario || 'Sistema'
+                    usuario: dados.usuario || 'Sistema',
+                    sessionId: socket.request?.sessionID || null
                 }
             );
 
@@ -1219,6 +1277,7 @@ io.on("connection", (socket) => {
                     coluna_id: cardAtual?.coluna_id || null,
                     coluna_nome: cardAtual?.coluna_nome || null,
                     usuario: dados.usuario || "Sistema",
+                    sessionId: socket.request?.sessionID || null,
                     outros_campos_alterados: outrosCampos,
                     auditoria_observacao: auditoriaObs
                 },
@@ -1282,7 +1341,8 @@ io.on("connection", (socket) => {
                     titulo: tituloCard,
                     coluna_id: infoCard?.coluna_id || null,
                     coluna_nome: infoCard?.coluna_nome || null,
-                    usuario
+                    usuario,
+                    sessionId: socket.request?.sessionID || null
                 }
             );
 

@@ -101,7 +101,9 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
 
     const gerenciarSessoes = app.get("gerenciarSessoes");
     if (gerenciarSessoes && detalhes && detalhes.usuario && !["Omie", "Sistema"].includes(detalhes.usuario)) {
-        const titulo = detalhes.titulo ? `"${detalhes.titulo}"` : (detalhes.card_id ? `#${detalhes.card_id}` : "um card");
+        const titulo = detalhes.titulo
+            ? (detalhes.card_id ? `#${detalhes.card_id} ("${detalhes.titulo}")` : `"${detalhes.titulo}"`)
+            : (detalhes.card_id ? `#${detalhes.card_id}` : "um card");
         let acaoLiteral = null;
 
         if (tipo === "CRIADO") {
@@ -128,6 +130,8 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
             const colOrigem = detalhes.coluna_nome ? ` da coluna "${detalhes.coluna_nome}"` : "";
             acaoLiteral = `Excluiu o card ${titulo}${colOrigem}`;
         } else if (tipo === "ECOFLOW_ATUALIZADO" || tipo === "ATUALIZADO") {
+            const obsAlterada = Boolean(detalhes.auditoria_observacao && detalhes.auditoria_observacao.observacao_alterada);
+            const obsEraVazia = Boolean(detalhes.observacao_era_vazia);
             const detalhesEdicao = [];
             const partes = detalhes.auditoria_observacao && Array.isArray(detalhes.auditoria_observacao.partes_alteradas)
                 ? detalhes.auditoria_observacao.partes_alteradas
@@ -147,7 +151,7 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
                 } else if (p.parte === "item_removido") {
                     detalhesEdicao.push("removeu item da observação");
                 } else if (p.parte === "texto_livre_ou_formatacao") {
-                    detalhesEdicao.push("editou a observação");
+                    detalhesEdicao.push(obsEraVazia ? "adicionou descrição na observação" : "alterou a descrição da observação");
                 }
             });
 
@@ -156,9 +160,15 @@ const registrarRastreioCard = async (tipo, resumo, detalhes = {}, origem = "KANB
             }
 
             const unicos = Array.from(new Set(detalhesEdicao));
-            acaoLiteral = unicos.length > 0
-                ? `Editou o card ${titulo} (${unicos.slice(0, 2).join("; ")})`
-                : `Editou o card ${titulo}`;
+            if (obsAlterada && obsEraVazia) {
+                acaoLiteral = `Adicionou descrição/observação no card ${titulo}`;
+            } else if (obsAlterada && unicos.length > 0) {
+                acaoLiteral = `Alterou a observação do card ${titulo} (${unicos.slice(0, 2).join("; ")})`;
+            } else if (unicos.length > 0) {
+                acaoLiteral = `Editou o card ${titulo} (${unicos.slice(0, 2).join("; ")})`;
+            } else {
+                acaoLiteral = `Editou o card ${titulo}`;
+            }
         } else {
             acaoLiteral = `Atualizou o card ${titulo}`;
         }
@@ -791,7 +801,10 @@ const gerenciarSessoes = {
         const rotaIgnorada =
             ROTAS_IGNORADAS_RASTREIO.some(r => caminho === r || caminho.startsWith(r + "/")) ||
             (req.method === "GET" && caminho === "/notificacoes") ||
-            caminho.includes("/top5-caixas");
+            caminho.includes("/top5-caixas") ||
+            caminho.startsWith("/kanban/anexos/") ||
+            caminho === "/kanban/api/cards/transferir" ||
+            /^\/kanban\/colunas\/\d+\/limpar$/i.test(caminho);
 
         let atual = sessoesAtivas.get(req.sessionID);
         if (!atual) {
@@ -1105,19 +1118,32 @@ app.get("/api/sessoes-ativas/logs", async (req, res) => {
             };
         };
 
-        // Carrega o mapa de espaços para exibir "(Nome do Espaço)" inclusive nos logs antigos já salvos
+        // Carrega mapas de espaços e cards para exibir nome/título inclusive nos logs antigos já salvos
         const [espacosRows] = await dbPromise.query("SELECT id, nome FROM espacos_trabalho");
         const mapaEspacos = new Map((espacosRows || []).map(e => [String(e.id), e.nome]));
         (espacosRows || []).forEach(e => cacheNomesEspacos.set(String(e.id), e.nome));
 
-        const enriquecerTextoEspaco = (texto) => {
-            return String(texto || "").replace(
+        const [cardsRows] = await dbPromise.query("SELECT id, titulo FROM kanban_cards");
+        const mapaCards = new Map((cardsRows || []).map(c => [String(c.id), c.titulo]));
+
+        const enriquecerTextoLog = (texto) => {
+            let resTxt = String(texto || "").replace(
                 /(Workspace|Espa[cç]o(?:\s+de\s+Trabalho)?)\s+ID:?\s*(\d+)(?!\s*\()/gi,
                 (match, _prefixo, idStr) => {
                     const nomeEsp = mapaEspacos.get(String(idStr));
                     return nomeEsp ? `${match} (${nomeEsp})` : match;
                 }
             );
+
+            resTxt = resTxt.replace(
+                /(Card)\s*(?:ID:?\s*|#)(\d+)(?!\s*\()/gi,
+                (match, _prefixo, idStr) => {
+                    const tituloCard = mapaCards.get(String(idStr));
+                    return tituloCard ? `${match} ("${tituloCard}")` : match;
+                }
+            );
+
+            return resTxt;
         };
 
         const todosEventos = [];
@@ -1127,7 +1153,7 @@ app.get("/api/sessoes-ativas/logs", async (req, res) => {
             todosEventos.push({
                 criado_em: r.data_hora,
                 modulo: r.modulo || "Sistema",
-                acao: enriquecerTextoEspaco(acaoBruta),
+                acao: enriquecerTextoLog(acaoBruta),
                 tipo: "auditoria_anterior",
                 dispositivo: {
                     resumo: "Não registrado (log anterior)",
@@ -1143,7 +1169,7 @@ app.get("/api/sessoes-ativas/logs", async (req, res) => {
             todosEventos.push({
                 criado_em: r.criado_em,
                 modulo: r.modulo || "Sistema",
-                acao: enriquecerTextoEspaco(r.acao),
+                acao: enriquecerTextoLog(r.acao),
                 tipo: r.tipo_acao || "acao",
                 dispositivo: {
                     resumo: r.dispositivo_resumo || "Não identificado",
@@ -1652,17 +1678,22 @@ io.on("connection", (socket) => {
                 ? `PRESERVADOS (${pres.demais_itens_preservados} itens, ${pres.checkboxes_marcados_depois} checks)`
                 : `ALERTA (${pres.demais_itens_preservados} itens)`;
 
+            const tituloFinalCard = (dados.titulo && String(dados.titulo).trim()) || (cardAntes && cardAntes.titulo) || `Card #${dados.id}`;
+            const obsAntesLimpa = String(cardAntes ? cardAntes.descricao || "" : "").replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim();
+            const observacaoEraVazia = obsAntesLimpa.length === 0;
+
             await registrarRastreioCard(
                 "ECOFLOW_ATUALIZADO",
-                `[ECOFLOW] Card #${dados.id} ("${dados.titulo}") | Obs. alterada: ${auditoriaObs.observacao_alterada ? `SIM (${resumoPartes})` : "NÃO"}${outrosCampos.length ? ` | Campos: ${outrosCampos.join(", ")}` : ""} | Demais itens: ${statusPreservacao} | Por: ${dados.usuario || "Sistema"}`,
+                `[ECOFLOW] Card #${dados.id} ("${tituloFinalCard}") | Obs. alterada: ${auditoriaObs.observacao_alterada ? `SIM (${resumoPartes})` : "NÃO"}${outrosCampos.length ? ` | Campos: ${outrosCampos.join(", ")}` : ""} | Demais itens: ${statusPreservacao} | Por: ${dados.usuario || "Sistema"}`,
                 {
                     origem_alteracao: "ECOFLOW",
                     card_id: dados.id,
-                    titulo: dados.titulo,
+                    titulo: tituloFinalCard,
                     coluna_id: cardAtual?.coluna_id || null,
                     coluna_nome: cardAtual?.coluna_nome || null,
                     usuario: dados.usuario || "Sistema",
                     sessionId: socket.request?.sessionID || null,
+                    observacao_era_vazia: observacaoEraVazia,
                     outros_campos_alterados: outrosCampos,
                     auditoria_observacao: auditoriaObs
                 },

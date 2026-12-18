@@ -901,7 +901,7 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
 
                         await logRastreioOmie(
                             "OMIE_ATUALIZADO",
-                            `[OMIE] Card #${cardCompleto.id} (#${numeroPedido}) | Obs. alterada: ${mudouDescricao ? 'SIM' : 'NÃO'} (${resultadoMerge.alteracoes.length > 0 ? resultadoMerge.alteracoes.join('; ') : (mudouPrazo ? 'Apenas Prazo' : 'Nenhuma')}) | Formatação/Demais itens: ${statusPreservacao} | Coluna: "${cardCompleto.coluna_nome || cardCompleto.coluna_id}"`,
+                            `[OMIE] Card #${cardCompleto.id} ("${cardCompleto.titulo}") | Obs. alterada: ${mudouDescricao ? 'SIM' : 'NÃO'} (${resultadoMerge.alteracoes.length > 0 ? resultadoMerge.alteracoes.join('; ') : (mudouPrazo ? 'Apenas Prazo' : 'Nenhuma')}) | Formatação/Demais itens: ${statusPreservacao} | Coluna: "${cardCompleto.coluna_nome || cardCompleto.coluna_id}"`,
                             {
                                 origem_alteracao: "OMIE",
                                 pedido: numeroPedido,
@@ -947,7 +947,7 @@ router.post("/webhook/omie/pedidos", async (req, res) => {
                     } else {
                         await logRastreioOmie(
                             "OMIE_SEM_MUDANCA",
-                            `[OMIE] Card #${cardAlvo.id} (#${numeroPedido}) | Obs. alterada: NÃO | Formatação/Demais itens: 100% PRESERVADOS | Coluna: "${cardAlvo.coluna_nome}"`,
+                            `[OMIE] Card #${cardAlvo.id} ("${cardAlvo.titulo}") | Obs. alterada: NÃO | Formatação/Demais itens: 100% PRESERVADOS | Coluna: "${cardAlvo.coluna_nome}"`,
                             {
                                 origem_alteracao: "OMIE",
                                 pedido: numeroPedido,

@@ -480,16 +480,23 @@ router.post("/kanban/api/cards/transferir", express.json(), isLogged, async (req
         await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Transferido para outro Workspace', ?)", [cardId, req.session.user.nome]);
         await dbPromise.query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [cardId]);
 
-        registrarLogSistema(req.session.user.nome, 'Transferência de Card', 'Kanban Cards', `Card ID ${cardId} transferido para a coluna ID ${novaColunaId}.`);
+        const tituloCardTransf = origem?.titulo ? `"${origem.titulo}"` : "Sem título";
+        registrarLogSistema(
+            req.session.user.nome,
+            'Transferência de Card',
+            'Kanban Cards',
+            `Card ID ${cardId} (${tituloCardTransf}) transferido para a coluna "${destino?.coluna_nome || novaColunaId}" (${destino?.espaco_nome || 'Workspace'}).`
+        );
 
         const registrarRastreio = req.app.get("registrarRastreioCard");
         if (registrarRastreio) {
             await registrarRastreio(
                 "TRANSFERIDO",
-                `Card #${cardId} ("${origem?.titulo || 'N/A'}") | ${origem?.espaco_nome || '?'}/${origem?.coluna_nome || '?'} -> ${destino?.espaco_nome || '?'}/${destino?.coluna_nome || novaColunaId} | Por: ${req.session.user.nome}`,
+                `Card #${cardId} (${tituloCardTransf}) | ${origem?.espaco_nome || '?'}/${origem?.coluna_nome || '?'} -> ${destino?.espaco_nome || '?'}/${destino?.coluna_nome || novaColunaId} | Por: ${req.session.user.nome}`,
                 {
                     card_id: cardId,
                     titulo: origem?.titulo || null,
+                    sessionId: req.sessionID,
                     origem: { espaco: origem?.espaco_nome || null, coluna_id: origem?.coluna_id || null, coluna: origem?.coluna_nome || null },
                     destino: { espaco: destino?.espaco_nome || null, coluna_id: novaColunaId, coluna: destino?.coluna_nome || null },
                     usuario: req.session.user.nome
@@ -554,17 +561,20 @@ router.post("/kanban/anexos/:id", isLogged, uploadKanban.array("anexo"), (req, r
         }
         
         db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, rows) => {
-            const tituloCard = (rows && rows.length > 0) ? rows[0].titulo : `#${cardId}`;
+            const tituloCard = (rows && rows.length > 0 && rows[0].titulo) ? rows[0].titulo : "Sem título";
             const usuarioNome = req.session.user ? req.session.user.nome : 'Sistema';
+            const nomesAnexos = files.map(f => f.originalname).filter(Boolean).slice(0, 3).join(", ");
+            const detalheArqs = nomesAnexos ? ` (${nomesAnexos})` : "";
+
             db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioNome} anexou arquivo(s) no card "${tituloCard}"`]);
             
-            registrarLogSistema(usuarioNome, 'Anexo Adicionado', 'Kanban Cards', `Ficheiros anexados ao Card ID ${cardId}.`);
+            registrarLogSistema(usuarioNome, 'Anexo Adicionado', 'Kanban Cards', `Ficheiros anexados ao Card ID ${cardId} ("${tituloCard}")${detalheArqs}.`);
 
             const gerenciarSessoes = req.app.get("gerenciarSessoes");
             if (gerenciarSessoes) {
                 gerenciarSessoes.atualizarPorSessao(
                     req.sessionID,
-                    `Anexou ${files.length} arquivo(s) no card "${tituloCard}"`,
+                    `Adicionou ${files.length} anexo(s)${detalheArqs} no card #${cardId} ("${tituloCard}")`,
                     "Kanban"
                 );
             }
@@ -593,18 +603,19 @@ router.delete("/kanban/anexos/:id", isLogged, (req, res) => {
             if (deleteErr) return res.status(500).send("Erro ao excluir registro do banco");
             
             db.query("SELECT titulo FROM kanban_cards WHERE id = ?", [cardId], (errSel, rows) => {
-                const tituloCard = (rows && rows.length > 0) ? rows[0].titulo : `#${cardId}`;
+                const tituloCard = (rows && rows.length > 0 && rows[0].titulo) ? rows[0].titulo : "Sem título";
                 const usuarioNome = req.session.user ? req.session.user.nome : 'Sistema';
+                const nomeArq = anexo.nome_original ? `"${anexo.nome_original}" ` : "";
+
                 db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'kanban')", [`${usuarioNome} removeu um anexo do card "${tituloCard}"`]);
                 
-                registrarLogSistema(usuarioNome, 'Anexo Excluído', 'Kanban Cards', `Anexo ID ${anexoId} removido do Card ID ${cardId}.`);
+                registrarLogSistema(usuarioNome, 'Anexo Excluído', 'Kanban Cards', `Anexo ID ${anexoId} ${nomeArq}removido do Card ID ${cardId} ("${tituloCard}").`);
 
                 const gerenciarSessoes = req.app.get("gerenciarSessoes");
                 if (gerenciarSessoes) {
-                    const nomeArq = anexo.nome_original ? `"${anexo.nome_original}" ` : "";
                     gerenciarSessoes.atualizarPorSessao(
                         req.sessionID,
-                        `Excluiu o anexo ${nomeArq}do card "${tituloCard}"`,
+                        `Excluiu o anexo ${nomeArq}do card #${cardId} ("${tituloCard}")`,
                         "Kanban"
                     );
                 }

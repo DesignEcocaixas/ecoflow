@@ -592,4 +592,146 @@ router.get("/api/dashboard-chart", (req, res) => {
     });
 });
 
+// DADOS DO MAPA DE CLIENTES NA HOME (ÚLTIMO PEDIDO NO CADERNO + COORDENADAS)
+router.get("/api/mapa-clientes", async (req, res) => {
+    if (!req.session || !req.session.user) {
+        return res.status(401).json({ success: false, error: "Não autorizado" });
+    }
+
+    const normalizarTexto = (str) => String(str || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+
+    const extrairLatLng = (coordenadas, linkEndereco) => {
+        const validar = (lat, lng) => {
+            const la = parseFloat(lat);
+            const lo = parseFloat(lng);
+            if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
+            if (la < -90 || la > 90 || lo < -180 || lo > 180) return null;
+            if (la === 0 && lo === 0) return null;
+            return { lat: la, lng: lo };
+        };
+
+        if (coordenadas) {
+            const m = String(coordenadas).match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+            if (m) {
+                const coord = validar(m[1], m[2]);
+                if (coord) return coord;
+            }
+        }
+
+        if (linkEndereco) {
+            const link = String(linkEndereco);
+            const padroes = [
+                /@(-?\d+\.\d+),(-?\d+\.\d+)/,
+                /[?&](?:q|query|ll|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/i,
+                /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/
+            ];
+            for (const rx of padroes) {
+                const m = link.match(rx);
+                if (m) {
+                    const coord = validar(m[1], m[2]);
+                    if (coord) return coord;
+                }
+            }
+        }
+
+        return null;
+    };
+
+    try {
+        const dbPromise = db.promise();
+
+        const [clientesRows] = await dbPromise.query(`
+            SELECT nome, link_endereco, coordenadas, cidade, contato
+            FROM clientes_historico
+            WHERE (coordenadas IS NOT NULL AND TRIM(coordenadas) != '')
+               OR (link_endereco IS NOT NULL AND TRIM(link_endereco) != '')
+        `);
+
+        const [cadernoRows] = await dbPromise.query(`
+            SELECT cei.local_entrega, cei.link_endereco, MAX(ce.data_criacao) AS ultimo_pedido
+            FROM caderno_entregas_itens cei
+            INNER JOIN caderno_entregas ce ON ce.id = cei.caderno_id
+            WHERE cei.local_entrega IS NOT NULL AND TRIM(cei.local_entrega) != ''
+            GROUP BY cei.local_entrega, cei.link_endereco
+        `);
+
+        const mapaPorNome = new Map();
+        const mapaPorLink = new Map();
+
+        const atualizarMaiorData = (mapa, chave, dataVal) => {
+            if (!chave || !dataVal) return;
+            const novaDt = new Date(dataVal);
+            if (isNaN(novaDt.getTime())) return;
+            const atual = mapa.get(chave);
+            if (!atual || novaDt.getTime() > atual.getTime()) {
+                mapa.set(chave, novaDt);
+            }
+        };
+
+        (cadernoRows || []).forEach(r => {
+            atualizarMaiorData(mapaPorNome, normalizarTexto(r.local_entrega), r.ultimo_pedido);
+            if (r.link_endereco && String(r.link_endereco).trim()) {
+                atualizarMaiorData(mapaPorLink, String(r.link_endereco).trim(), r.ultimo_pedido);
+            }
+        });
+
+        const agoraMs = Date.now();
+        const clientesMapa = [];
+
+        (clientesRows || []).forEach(cli => {
+            const coords = extrairLatLng(cli.coordenadas, cli.link_endereco);
+            if (!coords) return;
+
+            const dtPorNome = mapaPorNome.get(normalizarTexto(cli.nome));
+            const dtPorLink = cli.link_endereco ? mapaPorLink.get(String(cli.link_endereco).trim()) : null;
+
+            let ultimoPedidoDt = null;
+            if (dtPorNome && dtPorLink) {
+                ultimoPedidoDt = dtPorNome.getTime() >= dtPorLink.getTime() ? dtPorNome : dtPorLink;
+            } else {
+                ultimoPedidoDt = dtPorNome || dtPorLink || null;
+            }
+
+            let diasSemPedido = null;
+            if (ultimoPedidoDt) {
+                diasSemPedido = Math.max(0, Math.floor((agoraMs - ultimoPedidoDt.getTime()) / (1000 * 60 * 60 * 24)));
+            }
+
+            const inativo = diasSemPedido === null || diasSemPedido > 60;
+
+            clientesMapa.push({
+                nome: cli.nome || "Cliente",
+                cidade: cli.cidade || "",
+                link_endereco: cli.link_endereco || "",
+                lat: coords.lat,
+                lng: coords.lng,
+                ultimo_pedido: ultimoPedidoDt ? ultimoPedidoDt.toISOString() : null,
+                dias_sem_pedido: diasSemPedido,
+                inativo
+            });
+        });
+
+        const totalAtivos = clientesMapa.filter(c => !c.inativo).length;
+        const totalInativos = clientesMapa.filter(c => c.inativo).length;
+
+        return res.json({
+            success: true,
+            resumo: {
+                total: clientesMapa.length,
+                ativos: totalAtivos,
+                inativos: totalInativos
+            },
+            clientes: clientesMapa
+        });
+    } catch (err) {
+        console.error("Erro ao carregar mapa de clientes:", err);
+        return res.status(500).json({ success: false, error: "Erro ao carregar mapa de clientes" });
+    }
+});
+
 module.exports = router;

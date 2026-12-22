@@ -465,6 +465,8 @@ function homeView(usuario, notificacoes = [], dashboard = {}, notificacaoAtiva =
       <script src="https://unpkg.com/@phosphor-icons/web"></script>
       <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
       <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+      <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
       <style>
         /* Scrollbars (Dark & Green) */
@@ -623,6 +625,195 @@ function homeView(usuario, notificacoes = [], dashboard = {}, notificacaoAtiva =
             -webkit-backdrop-filter: blur(8px);
             border-color: rgba(255,255,255,0.1) !important;
         }
+
+        /* MAPA DE CLIENTES (LEAFLET - TEMA CLARO) */
+        #mapaClientesCanvas {
+            width: 100%;
+            height: 400px;
+            border-radius: 8px;
+            background-color: #e9ecef;
+            border: 1px solid rgba(255,255,255,0.12);
+            z-index: 1;
+        }
+        #mapaClientesCanvas .leaflet-bar a {
+            background-color: #ffffff;
+            color: #222222;
+            border-color: rgba(0,0,0,0.15);
+        }
+        #mapaClientesCanvas .leaflet-bar a:hover {
+            background-color: #f1f3f5;
+            color: #08c068;
+        }
+        .ecoflow-client-marker {
+            background: transparent;
+            border: none;
+        }
+        .ecoflow-marker-wrapper {
+            position: relative;
+            width: 0;
+            height: 0;
+        }
+        .ecoflow-marker-dot {
+            position: absolute;
+            left: 0;
+            top: 0;
+            transform: translate(-50%, -50%);
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            border: 2px solid #ffffff;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.38);
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+        .ecoflow-marker-wrapper.ativo .ecoflow-marker-dot {
+            background-color: #08c068;
+        }
+        .ecoflow-marker-wrapper.inativo .ecoflow-marker-dot {
+            background-color: #dc3545;
+            width: 14px;
+            height: 14px;
+        }
+        .ecoflow-marker-badge {
+            position: absolute;
+            left: 0;
+            bottom: 10px;
+            transform: translateX(-50%) scale(0.92);
+            display: inline-block;
+            max-width: 135px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 700;
+            line-height: 1.25;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+            cursor: pointer;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+        }
+        #mapaClientesCanvas.mapa-mostrar-badges .ecoflow-marker-badge,
+        .ecoflow-marker-wrapper.destaque .ecoflow-marker-badge {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            transform: translateX(-50%) scale(1);
+        }
+        #mapaClientesCanvas:not(.mapa-mostrar-badges) .ecoflow-marker-dot {
+            width: 10px;
+            height: 10px;
+            border-width: 1.5px;
+        }
+        #mapaClientesCanvas:not(.mapa-mostrar-badges) .ecoflow-marker-wrapper.inativo .ecoflow-marker-dot {
+            width: 11px;
+            height: 11px;
+        }
+        #mapaClientesCanvas:not(.mapa-mostrar-badges) .leaflet-tooltip-top.ecoflow-map-tooltip {
+            margin-top: 16px;
+        }
+        .ecoflow-marker-wrapper.ativo .ecoflow-marker-badge {
+            background-color: rgba(255, 255, 255, 0.96);
+            color: #1a1a1a;
+            border: 1.5px solid #08c068;
+        }
+        .ecoflow-marker-wrapper.inativo .ecoflow-marker-badge {
+            background-color: #dc3545;
+            color: #ffffff;
+            border: 1.5px solid #ffffff;
+        }
+        .ecoflow-marker-wrapper:hover .ecoflow-marker-dot {
+            transform: translate(-50%, -50%) scale(1.25);
+        }
+        .ecoflow-marker-wrapper:hover .ecoflow-marker-badge {
+            transform: translateX(-50%) translateY(-2px);
+        }
+        .leaflet-tooltip.ecoflow-map-tooltip {
+            background-color: #1c1c1c;
+            color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 8px;
+            padding: 8px 10px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+            font-size: 0.75rem;
+            line-height: 1.35;
+        }
+        .leaflet-tooltip-top.ecoflow-map-tooltip::before {
+            border-top-color: #1c1c1c;
+        }
+        .map-dot-legend {
+            display: inline-block;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+        }
+        .leaflet-control-attribution {
+            background: rgba(255, 255, 255, 0.8) !important;
+            color: #555555 !important;
+            font-size: 10px !important;
+        }
+        .leaflet-control-attribution a {
+            color: #068f4d !important;
+        }
+        .mapa-busca-wrapper {
+            position: relative;
+            width: 230px;
+        }
+        .mapa-busca-resultados {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            right: 0;
+            max-height: 240px;
+            overflow-y: auto;
+            background-color: #222222;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.55);
+            z-index: 1050;
+            display: none;
+        }
+        .mapa-busca-item {
+            padding: 7px 10px;
+            cursor: pointer;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+            transition: background-color 0.15s ease;
+        }
+        .mapa-busca-item:last-child {
+            border-bottom: none;
+        }
+        .mapa-busca-item:hover {
+            background-color: rgba(8, 192, 104, 0.14);
+        }
+        @keyframes pulseTargetMarker {
+            0% { box-shadow: 0 0 0 0 rgba(8, 192, 104, 0.85); }
+            70% { box-shadow: 0 0 0 14px rgba(8, 192, 104, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(8, 192, 104, 0); }
+        }
+        @keyframes pulseTargetMarkerInativo {
+            0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.9); }
+            70% { box-shadow: 0 0 0 14px rgba(220, 53, 69, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+        }
+        .ecoflow-marker-wrapper.destaque .ecoflow-marker-dot {
+            transform: translate(-50%, -50%) scale(1.4);
+            animation: pulseTargetMarker 1s ease-out 3;
+        }
+        .ecoflow-marker-wrapper.inativo.destaque .ecoflow-marker-dot {
+            animation: pulseTargetMarkerInativo 1s ease-out 3;
+        }
+        .ecoflow-marker-wrapper.destaque .ecoflow-marker-badge {
+            transform: translateX(-50%) translateY(-3px) scale(1.06);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+        }
+        @media (max-width: 575.98px) {
+            .mapa-busca-wrapper {
+                width: 100%;
+            }
+        }
       </style>
   </head>
 
@@ -759,6 +950,60 @@ function homeView(usuario, notificacoes = [], dashboard = {}, notificacaoAtiva =
         </div>
         ` : ''}
       </div>
+
+      ${!isMotorista ? `
+      <div class="row g-3 mt-1">
+        <div class="col-12">
+          <div class="card dashboard-section-card bg-custom-dark border-0">
+            <div class="card-body p-3 position-relative" id="mapaClientesBody">
+              <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <h6 class="dashboard-title mb-0"><i class="ph-fill ph-map-pin-line text-accent"></i> Mapa de Clientes</h6>
+                  <span id="mapaResumoBadge" class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.68rem;">Carregando...</span>
+                </div>
+
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <div class="mapa-busca-wrapper">
+                    <div class="input-group input-group-sm shadow-sm">
+                      <span class="input-group-text bg-custom-darker border-custom text-muted px-2">
+                        <i class="ph ph-magnifying-glass"></i>
+                      </span>
+                      <input type="text" id="inputBuscaMapa" class="form-control bg-custom-darker border-custom text-white" placeholder="Buscar pizzaria ou cidade..." autocomplete="off" oninput="buscarClienteNoMapa(this.value)" onfocus="buscarClienteNoMapa(this.value)" onkeydown="handleEnterBuscaMapa(event)" style="font-size: 0.72rem;">
+                      <button type="button" id="btnLimparBuscaMapa" class="btn btn-outline-secondary bg-custom-darker border-custom px-2 text-danger" style="display: none; font-size: 0.7rem;" onclick="limparBuscaMapa()" title="Limpar busca">
+                        <i class="ph ph-x"></i>
+                      </button>
+                    </div>
+                    <div id="resultadosBuscaMapa" class="mapa-busca-resultados"></div>
+                  </div>
+
+                  <div class="btn-group btn-group-sm shadow-sm" role="group" aria-label="Filtrar marcadores do mapa">
+                    <button type="button" id="btnMapaTodos" class="btn btn-sm btn-primary fw-bold" style="font-size: 0.72rem;" onclick="filtrarMapaClientes('todos')">
+                      Todos (<span id="mapaQtdTodos">0</span>)
+                    </button>
+                    <button type="button" id="btnMapaAtivos" class="btn btn-sm btn-outline-secondary" style="font-size: 0.72rem;" onclick="filtrarMapaClientes('ativos')">
+                      <span class="map-dot-legend me-1" style="background-color: #08c068;"></span> Ativos ≤ 60d (<span id="mapaQtdAtivos">0</span>)
+                    </button>
+                    <button type="button" id="btnMapaInativos" class="btn btn-sm btn-outline-secondary" style="font-size: 0.72rem;" onclick="filtrarMapaClientes('inativos')">
+                      <span class="map-dot-legend me-1" style="background-color: #dc3545;"></span> +60 dias (<span id="mapaQtdInativos">0</span>)
+                    </button>
+                  </div>
+
+                  <button type="button" class="btn btn-sm btn-outline-secondary" style="font-size: 0.72rem;" onclick="recentralizarMapaClientes()" title="Enquadrar todos os clientes">
+                    <i class="ph ph-crosshair"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div id="mapaClientesCanvas"></div>
+
+              <small class="text-muted d-block text-center mt-2" style="font-size: 0.7rem;">
+                <i class="ph ph-cursor me-1"></i> Passe o mouse sobre um marcador para ver o cliente e a data do último pedido. Clique para abrir a localização.
+              </small>
+            </div>
+          </div>
+        </div>
+      </div>
+      ` : ''}
 
     </div>
 
@@ -1314,6 +1559,355 @@ function homeView(usuario, notificacoes = [], dashboard = {}, notificacaoAtiva =
           }
       });
     </script>
+    <script>
+      // =========================================================================
+      // MAPA INTERATIVO DE CLIENTES (LEAFLET)
+      // =========================================================================
+      let mapaClientesInstance = null;
+      let mapaClientesLayerGroup = null;
+      let listaClientesMapa = [];
+      let filtroMapaAtual = 'todos';
+      let marcadoresPorIndice = new Map();
+      let resultadosBuscaAtual = [];
+      let timerDestaqueMapa = null;
+
+      function escapeHtmlMapa(str) {
+          return String(str || '')
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+      }
+
+      function formatarDataMapa(isoStr) {
+          if (!isoStr) return 'Sem registros no caderno';
+          try {
+              return new Date(isoStr).toLocaleDateString('pt-BR');
+          } catch {
+              return '-';
+          }
+      }
+
+      function normalizarTextoMapa(str) {
+          return String(str || '')
+              .normalize('NFD')
+              .replace(/[\\u0300-\\u036f]/g, '')
+              .toLowerCase()
+              .trim();
+      }
+
+      function renderizarMarcadoresMapa(filtro = 'todos', ajustarZoom = true) {
+          if (!mapaClientesInstance || !mapaClientesLayerGroup) return;
+
+          mapaClientesLayerGroup.clearLayers();
+          marcadoresPorIndice.clear();
+          const bounds = [];
+
+          const filtrados = listaClientesMapa
+              .map((cli, idx) => ({ cli, idx }))
+              .filter(({ cli }) => {
+                  if (filtro === 'ativos') return !cli.inativo;
+                  if (filtro === 'inativos') return cli.inativo;
+                  return true;
+              });
+
+          // Renderiza ativos primeiro e inativos por cima para os pontos vermelhos ficarem bem visíveis
+          const ordenados = [...filtrados].sort((a, b) => Number(a.cli.inativo) - Number(b.cli.inativo));
+
+          ordenados.forEach(({ cli, idx }) => {
+              const classeStatus = cli.inativo ? 'inativo' : 'ativo';
+              const zIndexBase = cli.inativo ? 200 : 100;
+
+              const markerIcon = L.divIcon({
+                  className: 'ecoflow-client-marker',
+                  html: \`
+                      <div class="ecoflow-marker-wrapper \${classeStatus}" data-cli-idx="\${idx}">
+                          <span class="ecoflow-marker-badge">\${escapeHtmlMapa(cli.nome)}</span>
+                          <span class="ecoflow-marker-dot"></span>
+                      </div>
+                  \`,
+                  iconSize: [0, 0],
+                  iconAnchor: [0, 0]
+              });
+
+              const marker = L.marker([cli.lat, cli.lng], {
+                  icon: markerIcon,
+                  zIndexOffset: zIndexBase
+              });
+
+              const dataUltimo = formatarDataMapa(cli.ultimo_pedido);
+              const textoDias = cli.dias_sem_pedido === null
+                  ? '<span style="color: #ff6b7a; font-weight: 600;">Nunca registrado no caderno</span>'
+                  : (cli.inativo
+                      ? \`<span style="color: #ff6b7a; font-weight: 600;">Há \${cli.dias_sem_pedido} dias sem pedido</span>\`
+                      : \`<span style="color: #08c068; font-weight: 600;">Há \${cli.dias_sem_pedido} dia(s)</span>\`);
+
+              const cidadeHtml = cli.cidade
+                  ? \`<div style="color: rgba(255,255,255,0.55); font-size: 0.68rem;">\${escapeHtmlMapa(cli.cidade)}</div>\`
+                  : '';
+
+              const tooltipHtml = \`
+                  <div style="min-width: 170px;">
+                      <div style="font-weight: 700; color: #fff; font-size: 0.8rem;">\${escapeHtmlMapa(cli.nome)}</div>
+                      \${cidadeHtml}
+                      <div style="margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.1);">
+                          <div style="color: rgba(255,255,255,0.8);">Último pedido: <strong>\${dataUltimo}</strong></div>
+                          <div>\${textoDias}</div>
+                      </div>
+                  </div>
+              \`;
+
+              marker.bindTooltip(tooltipHtml, {
+                  direction: 'top',
+                  offset: [0, -32],
+                  opacity: 0.98,
+                  className: 'ecoflow-map-tooltip'
+              });
+
+              marker.on('mouseover', function() {
+                  this.setZIndexOffset(1000);
+              });
+              marker.on('mouseout', function() {
+                  this.setZIndexOffset(zIndexBase);
+              });
+
+              if (cli.link_endereco) {
+                  marker.on('click', function() {
+                      window.open(cli.link_endereco, '_blank', 'noopener,noreferrer');
+                  });
+              }
+
+              marker.addTo(mapaClientesLayerGroup);
+              marcadoresPorIndice.set(idx, marker);
+              bounds.push([cli.lat, cli.lng]);
+          });
+
+          if (ajustarZoom && bounds.length > 0) {
+              mapaClientesInstance.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
+          }
+      }
+
+      function filtrarMapaClientes(novoFiltro, ajustarZoom = true) {
+          filtroMapaAtual = novoFiltro;
+          const botoes = {
+              todos: 'btnMapaTodos',
+              ativos: 'btnMapaAtivos',
+              inativos: 'btnMapaInativos'
+          };
+          Object.entries(botoes).forEach(([chave, id]) => {
+              const btn = document.getElementById(id);
+              if (!btn) return;
+              btn.className = chave === novoFiltro
+                  ? 'btn btn-sm btn-primary fw-bold'
+                  : 'btn btn-sm btn-outline-secondary';
+          });
+          renderizarMarcadoresMapa(novoFiltro, ajustarZoom);
+      }
+
+      function recentralizarMapaClientes() {
+          renderizarMarcadoresMapa(filtroMapaAtual, true);
+      }
+
+      function buscarClienteNoMapa(termoRaw) {
+          const box = document.getElementById('resultadosBuscaMapa');
+          const btnLimpar = document.getElementById('btnLimparBuscaMapa');
+          if (!box) return;
+
+          const termo = normalizarTextoMapa(termoRaw);
+          if (btnLimpar) btnLimpar.style.display = termo ? 'inline-flex' : 'none';
+
+          if (!termo) {
+              resultadosBuscaAtual = [];
+              box.style.display = 'none';
+              box.innerHTML = '';
+              return;
+          }
+
+          resultadosBuscaAtual = listaClientesMapa
+              .map((cli, idx) => ({ cli, idx }))
+              .filter(({ cli }) =>
+                  normalizarTextoMapa(cli.nome).includes(termo) ||
+                  normalizarTextoMapa(cli.cidade).includes(termo)
+              )
+              .slice(0, 12);
+
+          if (resultadosBuscaAtual.length === 0) {
+              box.innerHTML = '<div class="px-3 py-2 text-muted text-center" style="font-size: 0.72rem;">Nenhuma pizzaria encontrada</div>';
+          } else {
+              box.innerHTML = resultadosBuscaAtual.map(({ cli, idx }) => {
+                  const corDot = cli.inativo ? '#dc3545' : '#08c068';
+                  const cidadeTxt = cli.cidade ? \` • \${escapeHtmlMapa(cli.cidade)}\` : '';
+                  const dataTxt = formatarDataMapa(cli.ultimo_pedido);
+                  return \`
+                      <div class="mapa-busca-item" onclick="irParaClienteNoMapa(\${idx})">
+                          <div class="d-flex align-items-center gap-2">
+                              <span class="map-dot-legend flex-shrink-0" style="background-color: \${corDot};"></span>
+                              <div class="text-truncate flex-grow-1">
+                                  <div class="text-white fw-semibold text-truncate" style="font-size: 0.74rem;">\${escapeHtmlMapa(cli.nome)}</div>
+                                  <div class="text-muted text-truncate" style="font-size: 0.65rem;">Último: \${dataTxt}\${cidadeTxt}</div>
+                              </div>
+                              <i class="ph ph-navigation-arrow text-accent flex-shrink-0" style="font-size: 0.75rem;"></i>
+                          </div>
+                      </div>
+                  \`;
+              }).join('');
+          }
+
+          box.style.display = 'block';
+      }
+
+      function handleEnterBuscaMapa(event) {
+          if (event.key === 'Enter') {
+              event.preventDefault();
+              if (resultadosBuscaAtual.length > 0) {
+                  irParaClienteNoMapa(resultadosBuscaAtual[0].idx);
+              }
+          } else if (event.key === 'Escape') {
+              const box = document.getElementById('resultadosBuscaMapa');
+              if (box) box.style.display = 'none';
+          }
+      }
+
+      function limparBuscaMapa() {
+          const input = document.getElementById('inputBuscaMapa');
+          const box = document.getElementById('resultadosBuscaMapa');
+          const btnLimpar = document.getElementById('btnLimparBuscaMapa');
+          if (input) input.value = '';
+          if (box) {
+              box.style.display = 'none';
+              box.innerHTML = '';
+          }
+          if (btnLimpar) btnLimpar.style.display = 'none';
+          resultadosBuscaAtual = [];
+          recentralizarMapaClientes();
+      }
+
+      function irParaClienteNoMapa(idx) {
+          const cli = listaClientesMapa[idx];
+          if (!cli || !mapaClientesInstance) return;
+
+          const input = document.getElementById('inputBuscaMapa');
+          const box = document.getElementById('resultadosBuscaMapa');
+          const btnLimpar = document.getElementById('btnLimparBuscaMapa');
+
+          if (input) input.value = cli.nome;
+          if (btnLimpar) btnLimpar.style.display = 'inline-flex';
+          if (box) box.style.display = 'none';
+
+          // Se o cliente estiver oculto pelo filtro atual, muda para "Todos" sem dar fitBounds antes do voo
+          if (!marcadoresPorIndice.has(idx)) {
+              filtrarMapaClientes('todos', false);
+          }
+
+          const marker = marcadoresPorIndice.get(idx);
+
+          // Fecha tooltips abertos e limpa destaque anterior
+          marcadoresPorIndice.forEach(m => m.closeTooltip());
+          document.querySelectorAll('.ecoflow-marker-wrapper.destaque').forEach(el => el.classList.remove('destaque'));
+          if (timerDestaqueMapa) clearTimeout(timerDestaqueMapa);
+
+          mapaClientesInstance.stop();
+          mapaClientesInstance.flyTo([cli.lat, cli.lng], 16, {
+              animate: true,
+              duration: 1.35,
+              easeLinearity: 0.25
+          });
+
+          const focarMarcador = () => {
+              if (!marker) return;
+              marker.setZIndexOffset(2000);
+              marker.openTooltip();
+
+              const elMarker = marker.getElement();
+              const wrapper = elMarker ? elMarker.querySelector('.ecoflow-marker-wrapper') : null;
+              if (wrapper) {
+                  wrapper.classList.add('destaque');
+                  timerDestaqueMapa = setTimeout(() => {
+                      wrapper.classList.remove('destaque');
+                  }, 3500);
+              }
+          };
+
+          mapaClientesInstance.once('moveend', focarMarcador);
+      }
+
+      document.addEventListener('click', (e) => {
+          if (!e.target.closest('.mapa-busca-wrapper')) {
+              const box = document.getElementById('resultadosBuscaMapa');
+              if (box) box.style.display = 'none';
+          }
+      });
+
+      async function inicializarMapaClientes() {
+          const containerEl = document.getElementById('mapaClientesCanvas');
+          if (!containerEl || typeof L === 'undefined') return;
+
+          mostrarSpinnerLocal('mapaClientesBody', 'Carregando mapa...');
+
+          try {
+              const ZOOM_MINIMO_BADGES = 14;
+              const atualizarVisibilidadeBadgesMapa = () => {
+                  if (!mapaClientesInstance) return;
+                  if (mapaClientesInstance.getZoom() >= ZOOM_MINIMO_BADGES) {
+                      containerEl.classList.add('mapa-mostrar-badges');
+                  } else {
+                      containerEl.classList.remove('mapa-mostrar-badges');
+                  }
+              };
+
+              mapaClientesInstance = L.map('mapaClientesCanvas', {
+                  center: [-12.7037, -38.3242],
+                  zoom: 10,
+                  scrollWheelZoom: true
+              });
+
+              mapaClientesInstance.on('zoomend', atualizarVisibilidadeBadgesMapa);
+              atualizarVisibilidadeBadgesMapa();
+
+              L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                  attribution: '&copy; OpenStreetMap contributors',
+                  maxZoom: 19
+              }).addTo(mapaClientesInstance);
+
+              mapaClientesLayerGroup = L.layerGroup().addTo(mapaClientesInstance);
+
+              const resp = await fetch('/api/mapa-clientes');
+              const data = await resp.json();
+
+              if (resp.ok && data.success) {
+                  listaClientesMapa = Array.isArray(data.clientes) ? data.clientes : [];
+                  const resumo = data.resumo || { total: 0, ativos: 0, inativos: 0 };
+
+                  const elTodos = document.getElementById('mapaQtdTodos');
+                  const elAtivos = document.getElementById('mapaQtdAtivos');
+                  const elInativos = document.getElementById('mapaQtdInativos');
+                  const elBadge = document.getElementById('mapaResumoBadge');
+
+                  if (elTodos) elTodos.textContent = resumo.total;
+                  if (elAtivos) elAtivos.textContent = resumo.ativos;
+                  if (elInativos) elInativos.textContent = resumo.inativos;
+                  if (elBadge) elBadge.textContent = resumo.total + ' cliente(s) mapeado(s)';
+
+                  renderizarMarcadoresMapa('todos');
+              }
+          } catch (err) {
+              console.error('Erro ao inicializar mapa de clientes:', err);
+              const elBadge = document.getElementById('mapaResumoBadge');
+              if (elBadge) elBadge.textContent = 'Erro ao carregar mapa';
+          } finally {
+              ocultarSpinnerLocal('mapaClientesBody');
+              setTimeout(() => {
+                  if (mapaClientesInstance) mapaClientesInstance.invalidateSize();
+              }, 250);
+          }
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+          inicializarMapaClientes();
+      });
+    </script>
+
     <script src="./script/checkLogin.js"></script>
   </body>
   </html>

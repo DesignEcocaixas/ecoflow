@@ -2,7 +2,7 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
-function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
+function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alertasRecorrentes = []) {
   const termosHTML = termosComponent(usuario);
 
   const escapeAttr = (str) =>
@@ -132,8 +132,8 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
             a.tipo_alerta === "km"
               ? "Por KM"
               : a.tipo_alerta === "meses"
-              ? "Por Meses"
-              : "KM ou Meses";
+              ? "Por Data"
+              : "KM ou Data";
 
           let infoKmHtml = "";
           if (a.usa_km) {
@@ -153,27 +153,44 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
           }
 
           let infoTempoHtml = "";
+          let proxSugeridaIso = "";
           if (a.usa_meses) {
             const textoDias =
-              a.dias_restantes <= 0
+              a.dias_restantes < 0
                 ? `<span class="text-danger fw-bold">Atrasado há ${Math.abs(a.dias_restantes)} dia(s)</span>`
+                : a.dias_restantes === 0
+                ? `<span class="text-danger fw-bold">Alerta hoje</span>`
                 : `<span class="${a.status_tempo === "proximo" ? "text-warning" : "text-accent"} fw-bold">Faltam ${a.dias_restantes} dia(s)</span>`;
+
             infoTempoHtml = `
               <div class="d-flex justify-content-between align-items-center mt-2" style="font-size: 0.74rem;">
-                <span class="text-muted"><i class="fa-regular fa-calendar-check me-1"></i> Próx.: <strong class="text-white">${fmtData(a.proxima_data)}</strong></span>
+                <span class="text-muted"><i class="fa-regular fa-calendar-check me-1"></i> Dia do Alerta: <strong class="text-white">${fmtData(a.proxima_data)}</strong></span>
                 ${textoDias}
               </div>
               <div class="text-muted" style="font-size: 0.66rem;">
-                Última: ${fmtData(a.ultima_data)} • Ciclo: ${a.intervalo_meses} ${Number(a.intervalo_meses) === 1 ? "mês" : "meses"}
+                ${a.ultima_data ? `Última troca: ${fmtData(a.ultima_data)}` : "Data definida para o alerta"}
               </div>
             `;
+
+            const dtUltIso = toDateInput(a.ultima_data);
+            const dtProxIso = toDateInput(a.proxima_data);
+            if (dtUltIso && dtProxIso) {
+              const [y1, m1, d1] = dtUltIso.split("-").map(Number);
+              const [y2, m2, d2] = dtProxIso.split("-").map(Number);
+              const diffDias = Math.round((new Date(y2, m2 - 1, d2) - new Date(y1, m1 - 1, d1)) / 86400000);
+              if (diffDias > 0) {
+                const proxSug = new Date();
+                proxSug.setDate(proxSug.getDate() + diffDias);
+                proxSugeridaIso = toDateInput(proxSug);
+              }
+            }
           }
 
           // Modal: Registrar Troca
           modaisDinamicos.push(`
             <div class="modal fade" id="registrarTrocaAlerta${a.id}" tabindex="-1" data-bs-backdrop="static">
-              <div class="modal-dialog modal-dialog-centered">
-                <form method="POST" action="/veiculos/alertas/registrar-troca/${a.id}" class="modal-content erp-modal shadow-lg" onsubmit="prepararSubmissaoSimples(event, this, 'Troca registrada e alerta renovado!')">
+              <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                <form method="POST" action="/veiculos/alertas/registrar-troca/${a.id}" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg" onsubmit="prepararSubmissaoSimples(event, this, 'Troca registrada com sucesso!')">
                   <div class="modal-header erp-modal-header">
                     <div class="d-flex align-items-center gap-3">
                       <div class="modal-icon-box">
@@ -200,10 +217,43 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
                             <span class="input-group-text">km</span>
                           </div>
                         </div>
+                        <div class="col-12 pt-1">
+                          <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" name="renovar_alerta" value="1" id="checkRenovarAlerta${a.id}" checked onchange="toggleRenovarAlerta(${a.id}, this.checked)">
+                            <label class="form-check-label text-white fw-semibold" for="checkRenovarAlerta${a.id}" style="font-size: 0.78rem;">
+                              Renovar alerta para o próximo ciclo
+                            </label>
+                          </div>
+                        </div>
+                        ${
+                          a.usa_meses
+                            ? `
+                        <div class="col-12" id="blocoProximaDataTroca${a.id}">
+                          <label class="modal-field-label">Dia para o Próximo Alerta</label>
+                          <input type="date" name="proxima_data" class="form-control form-control-sm" value="${proxSugeridaIso}" required>
+                        </div>`
+                            : ""
+                        }
                       </div>
-                      <small class="text-white-50 d-block mt-2" style="font-size: 0.7rem;">
+                      <small id="avisoRenovarTroca${a.id}" class="text-white-50 d-block mt-2" style="font-size: 0.7rem;">
                         <i class="fa-solid fa-circle-info text-accent me-1"></i> A contagem da próxima troca será reiniciada automaticamente.
                       </small>
+                      <small id="avisoNaoRenovarTroca${a.id}" class="text-warning d-none mt-2" style="font-size: 0.7rem;">
+                        <i class="fa-solid fa-clock-rotate-left me-1"></i> Sem renovação, este alerta sairá do container de alertas e irá para Manutenções Recorrentes.
+                      </small>
+                    </div>
+
+                    <div class="modal-section-card mb-3">
+                      <div class="row g-3">
+                        <div class="col-12">
+                          <label class="modal-field-label">Observação (opcional)</label>
+                          <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Ex: Marca do óleo, peças trocadas ou detalhes da troca..."></textarea>
+                        </div>
+                        <div class="col-12">
+                          <label class="modal-field-label">Anexar Nota Fiscal / Comprovante (opcional)</label>
+                          <input type="file" name="documento" class="form-control form-control-sm" accept=".pdf,image/*">
+                        </div>
+                      </div>
                     </div>
 
                     <div class="modal-section-card">
@@ -271,8 +321,8 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
                           <label class="modal-field-label">Critério do Alerta</label>
                           <select name="tipo_alerta" class="form-select form-select-sm" onchange="alternarCamposAlerta(this, 'editAlerta${a.id}')">
                             <option value="km" ${a.tipo_alerta === "km" ? "selected" : ""}>Por Quilometragem (KM)</option>
-                            <option value="meses" ${a.tipo_alerta === "meses" ? "selected" : ""}>Por Tempo (Meses)</option>
-                            <option value="ambos" ${a.tipo_alerta === "ambos" ? "selected" : ""}>Por KM ou Meses (o que vencer primeiro)</option>
+                            <option value="meses" ${a.tipo_alerta === "meses" ? "selected" : ""}>Por Data (Dia do Alerta)</option>
+                            <option value="ambos" ${a.tipo_alerta === "ambos" ? "selected" : ""}>Por KM ou Data (o que vencer primeiro)</option>
                           </select>
                         </div>
                       </div>
@@ -300,11 +350,8 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
                     <div class="modal-section-card mb-3 ${a.tipo_alerta === "km" ? "d-none" : ""}" id="editAlerta${a.id}_meses">
                       <div class="row g-2">
                         <div class="col-6">
-                          <label class="modal-field-label">Trocar a cada (Meses)</label>
-                          <div class="input-group input-group-sm">
-                            <input type="number" name="intervalo_meses" min="1" max="120" class="form-control form-control-sm" value="${a.intervalo_meses || ""}" placeholder="6" ${a.tipo_alerta !== "km" ? "required" : ""}>
-                            <span class="input-group-text">mês</span>
-                          </div>
+                          <label class="modal-field-label">Dia do Alerta</label>
+                          <input type="date" name="proxima_data" class="form-control form-control-sm" value="${toDateInput(a.proxima_data)}" ${a.tipo_alerta !== "km" ? "required" : ""}>
                         </div>
                         <div class="col-6">
                           <label class="modal-field-label">Data da Última Troca</label>
@@ -378,6 +425,15 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
                     ? `<div class="mt-2 p-2 rounded bg-custom-dark border border-custom text-white-50" style="font-size: 0.68rem;"><i class="fa-regular fa-note-sticky me-1 text-accent"></i>${escapeHtml(a.observacao)}</div>`
                     : ""
                 }
+                ${
+                  a.documento
+                    ? `<div class="mt-2">
+                         <a href="/uploads/${a.documento}" target="_blank" class="text-accent text-decoration-none d-inline-flex align-items-center gap-1 fw-medium" style="font-size: 0.7rem;">
+                           <i class="fa-solid fa-paperclip"></i> Ver comprovante da última troca
+                         </a>
+                       </div>`
+                    : ""
+                }
 
                 <div class="progress mt-3 bg-custom-dark" style="height: 5px; border-radius: 99px;">
                   <div class="progress-bar" role="progressbar" style="width: ${a.percentual}%; background-color: ${corBorda};"></div>
@@ -408,6 +464,197 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
         </div>
       </div>
     `;
+
+  // =========================================================================
+  // 1.5. ITENS E MODAIS DE MANUTENÇÕES RECORRENTES (ALERTAS NÃO RENOVADOS)
+  // =========================================================================
+  const listaRecorrentesHtml = alertasRecorrentes.length
+    ? alertasRecorrentes
+        .map((a) => {
+          const tipoBadge =
+            a.tipo_alerta === "km"
+              ? "Por KM"
+              : a.tipo_alerta === "meses"
+              ? "Por Data"
+              : "KM ou Data";
+
+          // Modal: Reativar / Renovar alerta recorrente
+          modaisDinamicos.push(`
+            <div class="modal fade" id="reativarAlerta${a.id}" tabindex="-1" data-bs-backdrop="static">
+              <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                <form method="POST" action="/veiculos/alertas/reativar/${a.id}" class="modal-content erp-modal shadow-lg" onsubmit="prepararSubmissaoSimples(event, this, 'Alerta renovado e movido para Alertas Ativos!')">
+                  <div class="modal-header erp-modal-header">
+                    <div class="d-flex align-items-center gap-3">
+                      <div class="modal-icon-box">
+                        <i class="fa-solid fa-rotate"></i>
+                      </div>
+                      <div>
+                        <h6 class="modal-title fw-bold text-white mb-0" style="font-size: 0.9rem;">Renovar Alerta</h6>
+                        <span class="text-white-50" style="font-size: 0.72rem;">${escapeHtml(a.item)}</span>
+                      </div>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                  </div>
+                  <div class="modal-body p-4">
+                    <div class="modal-section-card mb-3">
+                      <label class="modal-field-label">Critério do Alerta</label>
+                      <select name="tipo_alerta" class="form-select form-select-sm" onchange="alternarCamposAlerta(this, 'reativarAlerta${a.id}')">
+                        <option value="km" ${a.tipo_alerta === "km" ? "selected" : ""}>Por Quilometragem (KM)</option>
+                        <option value="meses" ${a.tipo_alerta === "meses" ? "selected" : ""}>Por Data (Dia do Alerta)</option>
+                        <option value="ambos" ${a.tipo_alerta === "ambos" ? "selected" : ""}>Por KM ou Data (o que vencer primeiro)</option>
+                      </select>
+                    </div>
+
+                    <div class="modal-section-card mb-3 ${a.tipo_alerta === "meses" ? "d-none" : ""}" id="reativarAlerta${a.id}_km">
+                      <div class="row g-2">
+                        <div class="col-6">
+                          <label class="modal-field-label">Trocar a cada (KM)</label>
+                          <div class="input-group input-group-sm">
+                            <input type="text" name="intervalo_km" class="form-control form-control-sm mask-km" oninput="maskKM(this)" value="${a.intervalo_km ? fmtKM(a.intervalo_km) : ""}" placeholder="10.000" ${a.tipo_alerta !== "meses" ? "required" : ""}>
+                            <span class="input-group-text">km</span>
+                          </div>
+                        </div>
+                        <div class="col-6">
+                          <label class="modal-field-label">KM da Última Troca</label>
+                          <div class="input-group input-group-sm">
+                            <input type="text" name="ultimo_km" class="form-control form-control-sm mask-km" oninput="maskKM(this)" value="${fmtKM(a.ultimo_km != null ? a.ultimo_km : veiculo.km)}" ${a.tipo_alerta !== "meses" ? "required" : ""}>
+                            <span class="input-group-text">km</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="modal-section-card mb-3 ${a.tipo_alerta === "km" ? "d-none" : ""}" id="reativarAlerta${a.id}_meses">
+                      <div class="row g-2">
+                        <div class="col-6">
+                          <label class="modal-field-label">Dia do Alerta</label>
+                          <input type="date" name="proxima_data" class="form-control form-control-sm" ${a.tipo_alerta !== "km" ? "required" : ""}>
+                        </div>
+                        <div class="col-6">
+                          <label class="modal-field-label">Data da Última Troca</label>
+                          <input type="date" name="ultima_data" class="form-control form-control-sm" value="${toDateInput(a.ultima_data) || hojeIso}" ${a.tipo_alerta !== "km" ? "required" : ""}>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="modal-section-card">
+                      <label class="modal-field-label">Observação (opcional)</label>
+                      <input type="text" name="observacao" class="form-control form-control-sm" value="${escapeAttr(a.observacao || "")}" placeholder="Ex: Óleo 5W30 sintético + filtro">
+                    </div>
+                  </div>
+                  <div class="modal-footer erp-modal-footer d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary text-white flex-grow-1 py-2" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-sm btn-success fw-bold text-dark flex-grow-1 py-2 shadow-sm"><i class="fa-solid fa-check me-1"></i> Reativar Alerta</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `);
+
+          // Modal: Excluir item recorrente
+          modaisDinamicos.push(`
+            <div class="modal fade" id="excluirAlerta${a.id}" tabindex="-1" data-bs-backdrop="static">
+              <div class="modal-dialog modal-sm modal-dialog-centered">
+                <form method="POST" action="/veiculos/alertas/excluir/${a.id}" class="modal-content erp-modal shadow-lg" onsubmit="prepararSubmissaoSimples(event, this, 'Registro Excluído!')">
+                  <div class="modal-header erp-modal-header">
+                    <div class="d-flex align-items-center gap-2">
+                      <div class="modal-icon-box icon-danger">
+                        <i class="fa-solid fa-trash-can"></i>
+                      </div>
+                      <h6 class="modal-title fw-bold text-white mb-0" style="font-size: 0.9rem;">Excluir Registro</h6>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                  </div>
+                  <div class="modal-body p-4 text-center">
+                    <p class="text-white-50 mb-0" style="font-size:0.82rem; line-height: 1.5;">
+                      Deseja excluir <strong class="text-white">${escapeHtml(a.item)}</strong> das manutenções recorrentes?
+                    </p>
+                  </div>
+                  <div class="modal-footer erp-modal-footer d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1 text-white py-2" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-sm btn-danger fw-bold flex-grow-1 py-2 shadow-sm">Excluir</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          `);
+
+          return `
+            <div class="modal-section-card mb-2">
+              <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                <div style="min-width: 0;">
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <strong class="text-white" style="font-size: 0.86rem;">${escapeHtml(a.item)}</strong>
+                    <span class="badge bg-custom-dark border border-custom text-white-50" style="font-size: 0.6rem;">${tipoBadge}</span>
+                    <span class="badge bg-secondary bg-opacity-25 border border-secondary border-opacity-50 text-white-50" style="font-size: 0.6rem;">Não renovado</span>
+                  </div>
+                  <div class="d-flex flex-wrap gap-3 text-muted mt-1" style="font-size: 0.72rem;">
+                    <span><i class="fa-regular fa-calendar me-1 text-accent"></i> Última troca: ${fmtData(a.ultima_data)}</span>
+                    ${a.ultimo_km != null ? `<span><i class="fa-solid fa-gauge-high me-1"></i> ${fmtKM(a.ultimo_km)} km</span>` : ""}
+                    ${a.intervalo_km ? `<span><i class="fa-solid fa-arrows-rotate me-1"></i> Ciclo: ${fmtKM(a.intervalo_km)} km</span>` : ""}
+                  </div>
+                  ${
+                    a.observacao
+                      ? `<div class="mt-2 p-2 rounded bg-custom-dark border border-custom text-white-50" style="font-size: 0.7rem;"><i class="fa-regular fa-note-sticky me-1 text-accent"></i>${escapeHtml(a.observacao)}</div>`
+                      : ""
+                  }
+                  ${
+                    a.documento
+                      ? `<div class="mt-2">
+                           <a href="/uploads/${a.documento}" target="_blank" class="text-accent text-decoration-none d-inline-flex align-items-center gap-1 fw-medium" style="font-size: 0.72rem;">
+                             <i class="fa-solid fa-paperclip"></i> Ver comprovante
+                           </a>
+                         </div>`
+                      : ""
+                  }
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                  <button type="button" class="btn btn-sm btn-outline-success fw-bold px-3 py-1" style="font-size: 0.74rem;" data-bs-toggle="modal" data-bs-target="#reativarAlerta${a.id}" data-bs-dismiss="modal">
+                    <i class="fa-solid fa-rotate me-1"></i> Renovar
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger py-1 px-2" data-bs-toggle="modal" data-bs-target="#excluirAlerta${a.id}" data-bs-dismiss="modal" title="Excluir">
+                    <i class="fa-solid fa-trash" style="font-size: 0.72rem;"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join("")
+    : `
+      <div class="text-center text-muted p-4 bg-custom-darker rounded border border-custom" style="font-size: 0.8rem;">
+        <i class="fa-solid fa-clock-rotate-left fa-2x opacity-25 mb-2 d-block"></i>
+        Nenhuma manutenção recorrente arquivada.<br>
+        <span style="font-size: 0.72rem;">Alertas concluídos sem renovação aparecem aqui para consulta ou reativação futura.</span>
+      </div>
+    `;
+
+  const modalManutencoesRecorrentesHtml = `
+    <div class="modal fade" id="modalManutencoesRecorrentes" tabindex="-1">
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content erp-modal shadow-lg">
+          <div class="modal-header erp-modal-header">
+            <div class="d-flex align-items-center gap-3">
+              <div class="modal-icon-box">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+              </div>
+              <div>
+                <h6 class="modal-title fw-bold text-white mb-0" style="font-size: 0.9rem;">Manutenções Recorrentes</h6>
+                <span class="text-white-50" style="font-size: 0.72rem;">Alertas concluídos sem renovação — você pode renovar quando precisar</span>
+              </div>
+            </div>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body p-4">
+            ${listaRecorrentesHtml}
+          </div>
+          <div class="modal-footer erp-modal-footer">
+            <button type="button" class="btn btn-sm btn-outline-secondary text-white px-4 py-2" data-bs-dismiss="modal">Fechar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
 
   // =========================================================================
   // 2. LISTA E MODAIS DO HISTÓRICO DE MANUTENÇÃO (CHECKLISTS)
@@ -1278,12 +1525,18 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
                     <i class="fa-solid fa-bell text-warning me-2"></i> Alertas de Troca Preventiva
                   </h2>
                   <span class="text-muted" style="font-size: 0.74rem;">
-                    Controle de óleo, filtros, correia, freios e pneus por KM ou meses
+                    Controle de óleo, filtros, correia, freios e pneus por KM ou data
                   </span>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-success fw-bold px-3" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#novoAlertaModal">
-                  <i class="fa-solid fa-plus me-1"></i> Adicionar Alerta
-                </button>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <button type="button" class="btn btn-sm btn-outline-secondary text-white px-3" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#modalManutencoesRecorrentes">
+                    <i class="fa-solid fa-clock-rotate-left text-accent me-1"></i> Manutenções Recorrentes
+                    ${alertasRecorrentes.length > 0 ? `<span class="badge bg-success text-dark ms-1">${alertasRecorrentes.length}</span>` : ""}
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-success fw-bold px-3" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#novoAlertaModal">
+                    <i class="fa-solid fa-plus me-1"></i> Adicionar Alerta
+                  </button>
+                </div>
               </div>
 
               <div class="row g-3">
@@ -1443,7 +1696,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
               </div>
               <div>
                 <h6 class="modal-title fw-bold text-white mb-0" style="font-size: 0.9rem;">Novo Alerta de Troca</h6>
-                <span class="text-white-50" style="font-size: 0.72rem;">Configure lembretes preventivos por KM ou meses</span>
+                <span class="text-white-50" style="font-size: 0.72rem;">Configure lembretes preventivos por KM ou dia do alerta</span>
               </div>
             </div>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
@@ -1466,8 +1719,8 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
                   <label class="modal-field-label">Critério do Alerta</label>
                   <select name="tipo_alerta" class="form-select form-select-sm" onchange="alternarCamposAlerta(this, 'novoAlerta')">
                     <option value="km">Por Quilometragem (KM)</option>
-                    <option value="meses">Por Tempo (Meses)</option>
-                    <option value="ambos" selected>Por KM ou Meses (o que vencer primeiro)</option>
+                    <option value="meses">Por Data (Dia do Alerta)</option>
+                    <option value="ambos" selected>Por KM ou Data (o que vencer primeiro)</option>
                   </select>
                 </div>
               </div>
@@ -1495,11 +1748,8 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
             <div class="modal-section-card mb-3" id="novoAlerta_meses">
               <div class="row g-2">
                 <div class="col-6">
-                  <label class="modal-field-label">Trocar a cada (Meses)</label>
-                  <div class="input-group input-group-sm">
-                    <input type="number" name="intervalo_meses" min="1" max="120" class="form-control form-control-sm" placeholder="6" required>
-                    <span class="input-group-text">mês</span>
-                  </div>
+                  <label class="modal-field-label">Dia do Alerta</label>
+                  <input type="date" name="proxima_data" class="form-control form-control-sm" required>
                 </div>
                 <div class="col-6">
                   <label class="modal-field-label">Data da Última Troca</label>
@@ -1686,6 +1936,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
       </div>
     </div>
 
+    ${modalManutencoesRecorrentesHtml}
     ${modaisDinamicos.join("")}
 
     <div class="toast-container position-fixed bottom-0 end-0 p-4" style="z-index: 2050;">
@@ -1825,6 +2076,25 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = []) {
           const mostrarMeses = tipo === 'meses' || tipo === 'ambos';
           blocoMeses.classList.toggle('d-none', !mostrarMeses);
           blocoMeses.querySelectorAll('input').forEach(inp => inp.required = mostrarMeses);
+        }
+      }
+
+      function toggleRenovarAlerta(alertaId, checked) {
+        const blocoData = document.getElementById('blocoProximaDataTroca' + alertaId);
+        const avisoRenovar = document.getElementById('avisoRenovarTroca' + alertaId);
+        const avisoNaoRenovar = document.getElementById('avisoNaoRenovarTroca' + alertaId);
+
+        if (blocoData) {
+          blocoData.classList.toggle('d-none', !checked);
+          blocoData.querySelectorAll('input').forEach(inp => inp.required = checked);
+        }
+        if (avisoRenovar) {
+          avisoRenovar.classList.toggle('d-none', !checked);
+          avisoRenovar.classList.toggle('d-block', checked);
+        }
+        if (avisoNaoRenovar) {
+          avisoNaoRenovar.classList.toggle('d-none', checked);
+          avisoNaoRenovar.classList.toggle('d-block', !checked);
         }
       }
 

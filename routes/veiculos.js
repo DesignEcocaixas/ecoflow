@@ -35,7 +35,8 @@ async function garantirColunaPlaca() {
 
 async function garantirTabelaAlertas() {
     if (tabelaAlertasCriada) return;
-    await db.promise().query(`
+    const dbPromise = db.promise();
+    await dbPromise.query(`
         CREATE TABLE IF NOT EXISTS veiculo_alertas (
             id INT AUTO_INCREMENT PRIMARY KEY,
             veiculo_id INT NOT NULL,
@@ -45,6 +46,7 @@ async function garantirTabelaAlertas() {
             intervalo_meses INT NULL,
             ultimo_km INT NULL,
             ultima_data DATE NULL,
+            proxima_data DATE NULL,
             observacao TEXT NULL,
             criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -52,6 +54,25 @@ async function garantirTabelaAlertas() {
             INDEX idx_va_veiculo (veiculo_id)
         )
     `);
+
+    const [cols] = await dbPromise.query(
+        `SELECT COLUMN_NAME
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'veiculo_alertas'
+           AND COLUMN_NAME IN ('proxima_data', 'documento', 'ativo')`
+    );
+    const existentes = new Set((cols || []).map(c => c.COLUMN_NAME));
+    if (!existentes.has("proxima_data")) {
+        await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN proxima_data DATE NULL AFTER ultima_data");
+    }
+    if (!existentes.has("documento")) {
+        await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN documento VARCHAR(255) NULL AFTER observacao");
+    }
+    if (!existentes.has("ativo")) {
+        await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN ativo TINYINT(1) NOT NULL DEFAULT 1 AFTER documento");
+    }
+
     tabelaAlertasCriada = true;
 }
 
@@ -114,7 +135,9 @@ function calcularStatusAlerta(alerta, kmAtualVeiculo) {
     const kmAtual = Number(kmAtualVeiculo || 0);
     const tipo = alerta.tipo_alerta || "ambos";
     const usaKm = (tipo === "km" || tipo === "ambos") && Number(alerta.intervalo_km) > 0;
-    const usaMeses = (tipo === "meses" || tipo === "ambos") && Number(alerta.intervalo_meses) > 0 && !!alerta.ultima_data;
+    const usaMeses =
+        (tipo === "meses" || tipo === "ambos") &&
+        (Boolean(alerta.proxima_data) || (Number(alerta.intervalo_meses) > 0 && Boolean(alerta.ultima_data)));
 
     let statusKm = "ok";
     let proximoKm = null;
@@ -140,18 +163,23 @@ function calcularStatusAlerta(alerta, kmAtualVeiculo) {
     let pctTempo = 0;
 
     if (usaMeses) {
-        const dtBase = parseDataLocal(alerta.ultima_data);
-        if (dtBase) {
-            const dtProx = adicionarMeses(dtBase, Number(alerta.intervalo_meses));
-            proximaData = formatIsoDate(dtProx);
+        const agora = new Date();
+        const hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+        const dtUltima = parseDataLocal(alerta.ultima_data);
+        const dtProx = alerta.proxima_data
+            ? parseDataLocal(alerta.proxima_data)
+            : (dtUltima ? adicionarMeses(dtUltima, Number(alerta.intervalo_meses)) : null);
 
-            const agora = new Date();
-            const hoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+        if (dtProx) {
+            proximaData = formatIsoDate(dtProx);
             diasRestantes = Math.ceil((dtProx.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24));
 
+            const dtBase = dtUltima || parseDataLocal(alerta.criado_em) || hoje;
             const totalDias = Math.max(1, Math.round((dtProx.getTime() - dtBase.getTime()) / (1000 * 60 * 60 * 24)));
             const diasPassados = Math.max(0, Math.round((hoje.getTime() - dtBase.getTime()) / (1000 * 60 * 60 * 24)));
-            pctTempo = Math.min(100, Math.max(0, Math.round((diasPassados / totalDias) * 100)));
+            pctTempo = diasRestantes <= 0
+                ? 100
+                : Math.min(100, Math.max(0, Math.round((diasPassados / totalDias) * 100)));
 
             if (diasRestantes <= 0) statusTempo = "vencido";
             else if (diasRestantes <= 15) statusTempo = "proximo";
@@ -241,7 +269,7 @@ router.get("/veiculos", async (req, res) => {
             [ids]
         );
         const [alertasRows] = await dbPromise.query(
-            "SELECT * FROM veiculo_alertas WHERE veiculo_id IN (?) ORDER BY id DESC",
+            "SELECT * FROM veiculo_alertas WHERE veiculo_id IN (?) AND COALESCE(ativo, 1) = 1 ORDER BY id DESC",
             [ids]
         );
 
@@ -293,11 +321,17 @@ router.get("/veiculos/:id", async (req, res) => {
         );
 
         const ordemPrioridade = { vencido: 0, proximo: 1, ok: 2 };
-        const alertas = (alertasRaw || [])
-            .map(a => calcularStatusAlerta(a, veiculo.km))
+        const todosAlertas = (alertasRaw || []).map(a => calcularStatusAlerta(a, veiculo.km));
+
+        const alertasAtivos = todosAlertas
+            .filter(a => Number(a.ativo ?? 1) === 1)
             .sort((a, b) => ordemPrioridade[a.status] - ordemPrioridade[b.status] || b.percentual - a.percentual);
 
-        res.send(veiculoDetalhes(req.session.user, veiculo, checklists || [], alertas));
+        const alertasRecorrentes = todosAlertas
+            .filter(a => Number(a.ativo ?? 1) === 0)
+            .sort((a, b) => new Date(b.atualizado_em || b.ultima_data || 0) - new Date(a.atualizado_em || a.ultima_data || 0));
+
+        res.send(veiculoDetalhes(req.session.user, veiculo, checklists || [], alertasAtivos, alertasRecorrentes));
     } catch (err) {
         console.error("Erro ao carregar detalhes do veículo:", err);
         res.redirect("/veiculos");
@@ -433,26 +467,26 @@ router.post("/veiculos/:id/alertas/novo", async (req, res) => {
     if (req.session.user.tipo_usuario !== "admin") return res.status(403).send("Acesso negado.");
 
     const { id } = req.params;
-    const { item, tipo_alerta, intervalo_km, intervalo_meses, ultimo_km, ultima_data, observacao } = req.body;
+    const { item, tipo_alerta, intervalo_km, ultimo_km, ultima_data, proxima_data, observacao } = req.body;
     const tipo = ["km", "meses", "ambos"].includes(tipo_alerta) ? tipo_alerta : "ambos";
 
     try {
         await garantirTabelaAlertas();
         const usaKm = tipo === "km" || tipo === "ambos";
-        const usaMeses = tipo === "meses" || tipo === "ambos";
+        const usaData = tipo === "meses" || tipo === "ambos";
 
         await db.promise().query(
             `INSERT INTO veiculo_alertas
-             (veiculo_id, item, tipo_alerta, intervalo_km, intervalo_meses, ultimo_km, ultima_data, observacao, atualizado_por)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (veiculo_id, item, tipo_alerta, intervalo_km, intervalo_meses, ultimo_km, ultima_data, proxima_data, observacao, atualizado_por)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
             [
                 id,
                 String(item || "").trim(),
                 tipo,
                 usaKm ? parseIntKM(intervalo_km) : null,
-                usaMeses ? Number(intervalo_meses || 0) : null,
                 usaKm ? parseIntKM(ultimo_km) : null,
-                usaMeses && ultima_data ? ultima_data : null,
+                usaData && ultima_data ? ultima_data : null,
+                usaData && proxima_data ? proxima_data : null,
                 observacao ? String(observacao).trim() : null,
                 req.session.user.nome
             ]
@@ -471,7 +505,7 @@ router.post("/veiculos/alertas/editar/:alertaId", async (req, res) => {
     if (req.session.user.tipo_usuario !== "admin") return res.status(403).send("Acesso negado.");
 
     const { alertaId } = req.params;
-    const { item, tipo_alerta, intervalo_km, intervalo_meses, ultimo_km, ultima_data, observacao } = req.body;
+    const { item, tipo_alerta, intervalo_km, ultimo_km, ultima_data, proxima_data, observacao } = req.body;
     const tipo = ["km", "meses", "ambos"].includes(tipo_alerta) ? tipo_alerta : "ambos";
 
     try {
@@ -481,19 +515,19 @@ router.post("/veiculos/alertas/editar/:alertaId", async (req, res) => {
         if (!atual) return res.redirect("/veiculos");
 
         const usaKm = tipo === "km" || tipo === "ambos";
-        const usaMeses = tipo === "meses" || tipo === "ambos";
+        const usaData = tipo === "meses" || tipo === "ambos";
 
         await dbPromise.query(
             `UPDATE veiculo_alertas
-             SET item = ?, tipo_alerta = ?, intervalo_km = ?, intervalo_meses = ?, ultimo_km = ?, ultima_data = ?, observacao = ?, atualizado_por = ?
+             SET item = ?, tipo_alerta = ?, intervalo_km = ?, intervalo_meses = NULL, ultimo_km = ?, ultima_data = ?, proxima_data = ?, observacao = ?, atualizado_por = ?
              WHERE id = ?`,
             [
                 String(item || "").trim(),
                 tipo,
                 usaKm ? parseIntKM(intervalo_km) : null,
-                usaMeses ? Number(intervalo_meses || 0) : null,
                 usaKm ? parseIntKM(ultimo_km) : null,
-                usaMeses && ultima_data ? ultima_data : null,
+                usaData && ultima_data ? ultima_data : null,
+                usaData && proxima_data ? proxima_data : null,
                 observacao ? String(observacao).trim() : null,
                 req.session.user.nome,
                 alertaId
@@ -507,14 +541,17 @@ router.post("/veiculos/alertas/editar/:alertaId", async (req, res) => {
     }
 });
 
-// REGISTRAR TROCA (RENOVA O CICLO DO ALERTA + ATUALIZA KM + OPCIONAL NO HISTÓRICO)
-router.post("/veiculos/alertas/registrar-troca/:alertaId", async (req, res) => {
+// REGISTRAR TROCA (RENOVA O CICLO DO ALERTA + ATUALIZA KM + ANEXO/OBS + OPCIONAL NO HISTÓRICO)
+router.post("/veiculos/alertas/registrar-troca/:alertaId", uploadVeiculosManutencao.single("documento"), async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
     if (req.session.user.tipo_usuario !== "admin") return res.status(403).send("Acesso negado.");
 
     const { alertaId } = req.params;
-    const { ultima_data, ultimo_km, lancar_historico, oficina, mecanico, valor } = req.body;
+    const { ultima_data, ultimo_km, proxima_data, observacao, renovar_alerta, lancar_historico, oficina, mecanico, valor } = req.body;
     const kmTroca = parseIntKM(ultimo_km);
+    const documento = req.file ? "veiculos/manutencao/" + req.file.filename : null;
+    const obsInformada = observacao ? String(observacao).trim() : "";
+    const renovar = renovar_alerta === "1";
 
     try {
         await garantirTabelaAlertas();
@@ -522,9 +559,15 @@ router.post("/veiculos/alertas/registrar-troca/:alertaId", async (req, res) => {
         const [[alerta]] = await dbPromise.query("SELECT * FROM veiculo_alertas WHERE id = ?", [alertaId]);
         if (!alerta) return res.redirect("/veiculos");
 
+        const dataTroca = ultima_data || formatIsoDate(new Date());
+        const novaProximaData = renovar ? (proxima_data || alerta.proxima_data || null) : null;
+        const obsFinalAlerta = obsInformada || alerta.observacao || null;
+        const docFinalAlerta = documento || alerta.documento || null;
+        const novoAtivo = renovar ? 1 : 0;
+
         await dbPromise.query(
-            "UPDATE veiculo_alertas SET ultimo_km = ?, ultima_data = ?, atualizado_por = ? WHERE id = ?",
-            [kmTroca, ultima_data || formatIsoDate(new Date()), req.session.user.nome, alertaId]
+            "UPDATE veiculo_alertas SET ultimo_km = ?, ultima_data = ?, proxima_data = ?, observacao = ?, documento = ?, ativo = ?, atualizado_por = ? WHERE id = ?",
+            [kmTroca, dataTroca, novaProximaData, obsFinalAlerta, docFinalAlerta, novoAtivo, req.session.user.nome, alertaId]
         );
 
         if (kmTroca > 0) {
@@ -535,19 +578,21 @@ router.post("/veiculos/alertas/registrar-troca/:alertaId", async (req, res) => {
         }
 
         if (lancar_historico === "1") {
-            const descServico = alerta.observacao ? `${alerta.item} - ${alerta.observacao}` : alerta.item;
+            const obsHist = obsInformada || alerta.observacao || "";
+            const descServico = obsHist ? `${alerta.item} - ${obsHist}` : alerta.item;
             await dbPromise.query(
                 `INSERT INTO veiculo_checklists
                  (veiculo_id, servico, oficina, mecanico, valor, data_servico, km_servico, documento, atualizado_por)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     alerta.veiculo_id,
                     descServico,
                     (oficina || "Não informada").trim(),
                     (mecanico || "Não informado").trim(),
                     parseDecimalValor(valor),
-                    ultima_data || formatIsoDate(new Date()),
+                    dataTroca,
                     kmTroca,
+                    documento,
                     req.session.user.nome
                 ]
             );
@@ -562,6 +607,52 @@ router.post("/veiculos/alertas/registrar-troca/:alertaId", async (req, res) => {
     } catch (err) {
         console.error("Erro ao registrar troca:", err);
         res.status(500).send("Erro ao registrar troca.");
+    }
+});
+
+// REATIVAR / RENOVAR ALERTA A PARTIR DO MODAL DE MANUTENÇÕES RECORRENTES
+router.post("/veiculos/alertas/reativar/:alertaId", async (req, res) => {
+    if (!req.session.user) return res.redirect("/login");
+    if (req.session.user.tipo_usuario !== "admin") return res.status(403).send("Acesso negado.");
+
+    const { alertaId } = req.params;
+    const { tipo_alerta, intervalo_km, ultimo_km, ultima_data, proxima_data, observacao } = req.body;
+    const tipo = ["km", "meses", "ambos"].includes(tipo_alerta) ? tipo_alerta : "ambos";
+
+    try {
+        await garantirTabelaAlertas();
+        const dbPromise = db.promise();
+        const [[atual]] = await dbPromise.query("SELECT * FROM veiculo_alertas WHERE id = ?", [alertaId]);
+        if (!atual) return res.redirect("/veiculos");
+
+        const usaKm = tipo === "km" || tipo === "ambos";
+        const usaData = tipo === "meses" || tipo === "ambos";
+
+        await dbPromise.query(
+            `UPDATE veiculo_alertas
+             SET tipo_alerta = ?, intervalo_km = ?, intervalo_meses = NULL, ultimo_km = ?, ultima_data = ?, proxima_data = ?, observacao = ?, ativo = 1, atualizado_por = ?
+             WHERE id = ?`,
+            [
+                tipo,
+                usaKm ? parseIntKM(intervalo_km) : null,
+                usaKm ? parseIntKM(ultimo_km) : null,
+                usaData && ultima_data ? ultima_data : atual.ultima_data,
+                usaData && proxima_data ? proxima_data : null,
+                observacao ? String(observacao).trim() : null,
+                req.session.user.nome,
+                alertaId
+            ]
+        );
+
+        await registrarNotificacao(
+            `${req.session.user.nome} renovou o alerta "${atual.item}" no veículo #${atual.veiculo_id}`,
+            "veiculo"
+        );
+
+        res.redirect(`/veiculos/${atual.veiculo_id}`);
+    } catch (err) {
+        console.error("Erro ao reativar alerta de veículo:", err);
+        res.status(500).send("Erro ao reativar alerta.");
     }
 });
 

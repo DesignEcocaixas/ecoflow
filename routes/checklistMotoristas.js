@@ -8,6 +8,73 @@ const ExcelJS = require("exceljs");
 const { uploadChecklist } = require("../config/uploadConfig");
 const checklistMotoristasView = require("../views/checklistMotoristasView");
 
+// =========================================================================
+// HELPERS: COLUNA QUILOMETRAGEM + PARSE DE KM + SINCRONIZAÇÃO COM VEÍCULOS
+// =========================================================================
+let colunaKmVerificada = false;
+
+async function garantirColunaQuilometragem() {
+    if (colunaKmVerificada) return;
+    try {
+        const [cols] = await db.promise().query(
+            `SELECT COLUMN_NAME
+             FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'checklists'
+               AND COLUMN_NAME = 'quilometragem'`
+        );
+        if (!cols || cols.length === 0) {
+            await db.promise().query("ALTER TABLE checklists ADD COLUMN quilometragem INT NULL AFTER veiculo");
+        }
+        colunaKmVerificada = true;
+    } catch (err) {
+        console.error("Erro ao verificar/criar coluna quilometragem em checklists:", err);
+    }
+}
+garantirColunaQuilometragem();
+
+function parseIntKM(val) {
+    if (val === undefined || val === null || val === "") return null;
+    const limpo = String(val).replace(/\./g, "").replace(/[^\d]/g, "");
+    return limpo ? parseInt(limpo, 10) : null;
+}
+
+async function buscarKmAtualVeiculo(veiculoNome) {
+    if (!veiculoNome) return null;
+    try {
+        const termo = `%${String(veiculoNome).trim().toLowerCase()}%`;
+        const [rows] = await db.promise().query(
+            `SELECT id, marca, modelo, km
+             FROM veiculos
+             WHERE LOWER(modelo) LIKE ? OR LOWER(CONCAT(marca, ' ', modelo)) LIKE ?
+             ORDER BY km DESC, id DESC
+             LIMIT 1`,
+            [termo, termo]
+        );
+        if (rows && rows.length > 0 && rows[0].km !== null && rows[0].km !== undefined) {
+            return Number(rows[0].km);
+        }
+    } catch (err) {
+        console.error("Erro ao consultar KM atual do veículo:", err);
+    }
+    return null;
+}
+
+async function sincronizarKmVeiculo(veiculoNome, kmNum, atualizadoPor) {
+    if (!veiculoNome || !kmNum || kmNum <= 0) return;
+    try {
+        const termo = `%${String(veiculoNome).trim().toLowerCase()}%`;
+        await db.promise().query(
+            `UPDATE veiculos
+             SET km = GREATEST(COALESCE(km, 0), ?), atualizado_por = ?
+             WHERE LOWER(modelo) LIKE ? OR LOWER(CONCAT(marca, ' ', modelo)) LIKE ?`,
+            [kmNum, atualizadoPor || "Checklist Motorista", termo, termo]
+        );
+    } catch (err) {
+        console.error("Erro ao sincronizar KM com a tabela veiculos:", err);
+    }
+}
+
 //------------------------------------------------------------------------------ROTAS PARA CHECKLIST DE MOTORISTAS------------------------------------------------------------------------------
 //LISTAR CHECKLISTS
 router.get("/checklist-motoristas", (req, res) => {
@@ -93,19 +160,25 @@ router.get("/checklist-motoristas", (req, res) => {
 
                 const filtrosData = rowsFiltros && !errFiltros ? rowsFiltros : [];
 
-                // BUSCA MOTORISTAS CADASTRADOS NA TABELA DE USUÁRIOS
+               // BUSCA MOTORISTAS CADASTRADOS NA TABELA DE USUÁRIOS
                 db.query("SELECT nome FROM usuarios WHERE tipo_usuario = 'motorista' ORDER BY nome ASC", (errMot, motoristas) => {
                     const motoristasCadastrados = motoristas && !errMot ? motoristas : [];
 
-                    res.send(
-                        checklistMotoristasView(
-                            usuario,
-                            checklists,
-                            { page: currentPage, totalPages, total, data_inicio, data_fim },
-                            filtrosData,
-                            motoristasCadastrados // <-- Novo parâmetro
-                        )
-                    );
+                    // BUSCA VEÍCULOS E SEUS KMs ATUAIS NA FICHA TÉCNICA
+                    db.query("SELECT id, marca, modelo, km FROM veiculos ORDER BY id DESC", (errVeic, veiculosRows) => {
+                        const veiculosCadastrados = veiculosRows && !errVeic ? veiculosRows : [];
+
+                        res.send(
+                            checklistMotoristasView(
+                                usuario,
+                                checklists,
+                                { page: currentPage, totalPages, total, data_inicio, data_fim },
+                                filtrosData,
+                                motoristasCadastrados,
+                                veiculosCadastrados
+                            )
+                        );
+                    });
                 });
             });
         });
@@ -113,7 +186,7 @@ router.get("/checklist-motoristas", (req, res) => {
 });
 
 // ROTA POST: CADASTRAR CHECKLIST
-router.post("/checklist-motoristas/novo", uploadChecklist.single("foto"), (req, res) => {
+router.post("/checklist-motoristas/novo", uploadChecklist.single("foto"), async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
 
     if (req.session.user.tipo_usuario !== "admin" &&
@@ -121,8 +194,10 @@ router.post("/checklist-motoristas/novo", uploadChecklist.single("foto"), (req, 
         return res.status(403).send("Acesso negado.");
     }
 
+    await garantirColunaQuilometragem();
+
     const {
-        veiculo, oleo, agua, freio, direcao, combustivel,
+        veiculo, quilometragem, oleo, agua, freio, direcao, combustivel,
         pneu_calibragem, pneu_estado, luzes, ruidos, lixo,
         kit_pneu, acessorios_cabine, // Novos campos
         responsavel, motorista, observacao,
@@ -133,12 +208,24 @@ router.post("/checklist-motoristas/novo", uploadChecklist.single("foto"), (req, 
         return res.status(400).send("Selecione o motorista no formulário.");
     }
 
+    const kmNum = parseIntKM(quilometragem);
+    if (kmNum === null) {
+        return res.status(400).send("Informe a quilometragem atual do veículo.");
+    }
+
+    const kmAtualVeiculo = await buscarKmAtualVeiculo(veiculo);
+    if (kmAtualVeiculo !== null && kmNum < kmAtualVeiculo) {
+        return res
+            .status(400)
+            .send(`O KM informado (${kmNum.toLocaleString("pt-BR")} km) não pode ser menor que o registrado na ficha técnica do veículo (${kmAtualVeiculo.toLocaleString("pt-BR")} km).`);
+    }
+
     // A MÁGICA AQUI: Salva com o prefixo da pasta
     const foto = req.file ? "veiculos/checklists/" + req.file.filename : null;
 
     db.query(
         "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'checklist')",
-        [`Checklist do veículo ${veiculo} registrado por ${req.session.user.nome}`],
+        [`Checklist do veículo ${veiculo}${kmNum !== null ? ` (${kmNum.toLocaleString("pt-BR")} km)` : ""} registrado por ${req.session.user.nome}`],
         (errNotif) => {
             if (errNotif) console.error("Erro ao registrar notificação de checklist:", errNotif);
         }
@@ -146,15 +233,15 @@ router.post("/checklist-motoristas/novo", uploadChecklist.single("foto"), (req, 
 
     const sql = `
     INSERT INTO checklists 
-      (veiculo, oleo, agua, freio, direcao, combustivel,
+      (veiculo, quilometragem, oleo, agua, freio, direcao, combustivel,
        pneu_calibragem, pneu_estado, luzes, ruidos, lixo,
        kit_pneu, acessorios_cabine,
        responsavel, motorista, registrado_por, observacao, foto) 
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
 
     const params = [
-        veiculo, oleo, agua, freio, direcao, combustivel,
+        veiculo, kmNum, oleo, agua, freio, direcao, combustivel,
         pneu_calibragem, pneu_estado, luzes, ruidos, lixo,
         kit_pneu, acessorios_cabine,                      // Novos campos
         responsavel,
@@ -164,17 +251,18 @@ router.post("/checklist-motoristas/novo", uploadChecklist.single("foto"), (req, 
         foto,
     ];
 
-    db.query(sql, params, (err) => {
+    db.query(sql, params, async (err) => {
         if (err) {
             console.error("Erro ao inserir checklist:", err);
             return res.status(500).send("Erro ao inserir checklist.");
         }
+        await sincronizarKmVeiculo(veiculo, kmNum, req.session.user.nome);
         return res.redirect("/checklist-motoristas");
     });
 });
 
 // ROTA POST: EDITAR CHECKLIST
-router.post("/checklist-motoristas/editar/:id", uploadChecklist.single("foto"), (req, res) => {
+router.post("/checklist-motoristas/editar/:id", uploadChecklist.single("foto"), async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
 
     if (req.session.user.tipo_usuario !== "admin" &&
@@ -182,15 +270,42 @@ router.post("/checklist-motoristas/editar/:id", uploadChecklist.single("foto"), 
         return res.status(403).send("Acesso negado.");
     }
 
+    await garantirColunaQuilometragem();
+
     const { id } = req.params;
 
     // Garante que req.body existe
     const {
-        veiculo, oleo, agua, freio, direcao, combustivel,
+        veiculo, quilometragem, oleo, agua, freio, direcao, combustivel,
         pneu_calibragem, pneu_estado, luzes, ruidos, lixo,
         kit_pneu, acessorios_cabine, // Novos campos
         responsavel, motorista, observacao,
     } = req.body || {};
+
+    const kmNum = parseIntKM(quilometragem);
+    if (kmNum === null) {
+        return res.status(400).send("Informe a quilometragem atual do veículo.");
+    }
+
+    try {
+        const [rowsAtual] = await db.promise().query("SELECT veiculo, quilometragem FROM checklists WHERE id = ? LIMIT 1", [id]);
+        const registroAtual = rowsAtual && rowsAtual.length > 0 ? rowsAtual[0] : null;
+        const kmAtualVeiculo = await buscarKmAtualVeiculo(veiculo);
+
+        const manteveKmHistorico =
+            registroAtual &&
+            registroAtual.veiculo === veiculo &&
+            registroAtual.quilometragem !== null &&
+            Number(registroAtual.quilometragem) === kmNum;
+
+        if (kmAtualVeiculo !== null && kmNum < kmAtualVeiculo && !manteveKmHistorico) {
+            return res
+                .status(400)
+                .send(`O KM informado (${kmNum.toLocaleString("pt-BR")} km) não pode ser menor que o registrado na ficha técnica do veículo (${kmAtualVeiculo.toLocaleString("pt-BR")} km).`);
+        }
+    } catch (errVal) {
+        console.error("Erro ao validar KM na edição do checklist:", errVal);
+    }
 
     // A MÁGICA AQUI: Salva com o prefixo da pasta
     const novaFoto = req.file ? "veiculos/checklists/" + req.file.filename : null;
@@ -221,13 +336,13 @@ router.post("/checklist-motoristas/editar/:id", uploadChecklist.single("foto"), 
                 // Agora atualiza tudo, incluindo a nova foto
                 db.query(
                     `UPDATE checklists
-           SET veiculo = ?, oleo = ?, agua = ?, freio = ?, direcao = ?, combustivel = ?,
+           SET veiculo = ?, quilometragem = ?, oleo = ?, agua = ?, freio = ?, direcao = ?, combustivel = ?,
                pneu_calibragem = ?, pneu_estado = ?, luzes = ?, ruidos = ?, lixo = ?,
                kit_pneu = ?, acessorios_cabine = ?,
                responsavel = ?, motorista = ?, observacao = ?, foto = ?
            WHERE id = ?`,
                     [
-                        veiculo, oleo, agua, freio, direcao, combustivel,
+                        veiculo, kmNum, oleo, agua, freio, direcao, combustivel,
                         pneu_calibragem, pneu_estado, luzes, ruidos, lixo,
                         kit_pneu, acessorios_cabine,
                         responsavel, motorista,
@@ -235,11 +350,12 @@ router.post("/checklist-motoristas/editar/:id", uploadChecklist.single("foto"), 
                         novaFoto,
                         id,
                     ],
-                    (errUpd) => {
+                    async (errUpd) => {
                         if (errUpd) {
                             console.error("Erro ao atualizar checklist (com nova foto):", errUpd);
                             return res.status(500).send("Erro ao atualizar checklist.");
                         }
+                        await sincronizarKmVeiculo(veiculo, kmNum, req.session.user.nome);
                         return res.redirect("/checklist-motoristas");
                     }
                 );
@@ -249,24 +365,25 @@ router.post("/checklist-motoristas/editar/:id", uploadChecklist.single("foto"), 
         // Sem nova foto: não mexe na coluna foto
         db.query(
             `UPDATE checklists
-       SET veiculo = ?, oleo = ?, agua = ?, freio = ?, direcao = ?, combustivel = ?,
+       SET veiculo = ?, quilometragem = ?, oleo = ?, agua = ?, freio = ?, direcao = ?, combustivel = ?,
            pneu_calibragem = ?, pneu_estado = ?, luzes = ?, ruidos = ?, lixo = ?,
            kit_pneu = ?, acessorios_cabine = ?,
            responsavel = ?, motorista = ?, observacao = ?
        WHERE id = ?`,
             [
-                veiculo, oleo, agua, freio, direcao, combustivel,
+                veiculo, kmNum, oleo, agua, freio, direcao, combustivel,
                 pneu_calibragem, pneu_estado, luzes, ruidos, lixo,
                 kit_pneu, acessorios_cabine,
                 responsavel, motorista,
                 observacao && observacao.trim() !== "" ? observacao : null,
                 id,
             ],
-            (errUpd) => {
+            async (errUpd) => {
                 if (errUpd) {
                     console.error("Erro ao atualizar checklist (sem nova foto):", errUpd);
                     return res.status(500).send("Erro ao atualizar checklist.");
                 }
+                await sincronizarKmVeiculo(veiculo, kmNum, req.session.user.nome);
                 return res.redirect("/checklist-motoristas");
             }
         );
@@ -340,6 +457,7 @@ router.get("/checklist-motoristas/download/:id", (req, res) => {
 
         // Preencher linhas
         sheet.addRow({ campo: "Veículo", valor: checklist.veiculo });
+        sheet.addRow({ campo: "Quilometragem (KM)", valor: checklist.quilometragem != null ? `${Number(checklist.quilometragem).toLocaleString("pt-BR")} km` : "-" });
         sheet.addRow({ campo: "Nível do óleo", valor: checklist.oleo });
         sheet.addRow({ campo: "Nível da água", valor: checklist.agua });
         sheet.addRow({ campo: "Fluído de freio", valor: checklist.freio });
@@ -422,6 +540,7 @@ router.get("/checklist-motoristas/relatorio", async (req, res) => {
             { header: "Data/Hora", key: "data", width: 20 },
             { header: "Motorista", key: "motorista", width: 25 },
             { header: "Veículo", key: "veiculo", width: 15 },
+            { header: "Quilometragem (KM)", key: "quilometragem", width: 18 },
             { header: "Nível do óleo", key: "oleo", width: 15 },
             { header: "Nível da água", key: "agua", width: 15 },
             { header: "Fluído de freio", key: "freio", width: 15 },
@@ -456,7 +575,7 @@ router.get("/checklist-motoristas/relatorio", async (req, res) => {
         sheet.spliceRows(1, 0, []);
 
         // 3. Formata e mescla a primeira linha (agora em branco) para o título
-        sheet.mergeCells('A1:P1');
+        sheet.mergeCells('A1:Q1');
         const tituloRow = sheet.getCell('A1');
 
         // Cria o título dinâmico com Mês e Ano
@@ -486,6 +605,7 @@ router.get("/checklist-motoristas/relatorio", async (req, res) => {
                 data: new Date(c.criado_em).toLocaleString("pt-BR"),
                 motorista: c.motorista || "-",
                 veiculo: c.veiculo || "-",
+                quilometragem: c.quilometragem != null ? `${Number(c.quilometragem).toLocaleString("pt-BR")} km` : "-",
                 oleo: c.oleo || "-",
                 agua: c.agua || "-",
                 freio: c.freio || "-",

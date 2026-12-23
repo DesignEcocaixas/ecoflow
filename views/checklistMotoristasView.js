@@ -2,8 +2,9 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
-function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb = [], motoristasCadastrados = []) {
+function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb = [], motoristasCadastrados = [], veiculosCadastrados = []) {
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
+  const veiculosFrotaLista = Array.isArray(veiculosCadastrados) ? veiculosCadastrados : [];
   const termosHTML = termosComponent(usuario);
   const page = paginacao.page || 1;
   const totalPages = paginacao.totalPages || 1;
@@ -26,6 +27,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
     } catch {
       return d || "-";
     }
+  };
+
+  const fmtKM = (n) => {
+    if (n === null || n === undefined || n === "") return "";
+    const num = Number(n);
+    return Number.isFinite(num) ? num.toLocaleString("pt-BR") : "";
   };
 
   // 1. GERAR AS LINHAS DA LISTA COMPACTA COM CORES DINÂMICAS POR VEÍCULO
@@ -70,6 +77,11 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         <span class="badge ${badgeClass}" style="font-size: 0.7rem;">
           <i class="ph-fill ${iconName} ${iconClass} me-1"></i> ${item.veiculo || "-"}
         </span>
+      </td>
+      <td class="py-2 px-3 text-nowrap d-none d-sm-table-cell">
+        ${item.quilometragem != null && item.quilometragem !== ""
+          ? `<span class="text-white fw-medium"><i class="ph-bold ph-gauge text-accent me-1"></i>${fmtKM(item.quilometragem)} km</span>`
+          : `<span class="text-muted">-</span>`}
       </td>
       <td class="text-muted py-2 px-3 d-none d-md-table-cell">
         <div class="text-truncate" style="max-width: 200px;" title="${item.registrado_por || "-"}">
@@ -117,7 +129,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
              <div class="card bg-custom-darker border-custom shadow-sm p-3 mb-3">
               <h6 class="fw-bold mb-3 text-accent" style="font-size:0.8rem;">Informações Gerais</h6>
               <div class="row g-2">
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-6">
                   <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Motorista</label>
                   <select name="motorista" class="form-select form-select-sm shadow-sm" required>
                     <option value="" disabled>Selecione...</option>
@@ -128,22 +140,30 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                     })()}
                   </select>
                 </div>
-                <div class="col-12 col-md-4">
-                  <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Veículo</label>
-                  <select name="veiculo" class="form-select form-select-sm shadow-sm" required>
-                    <option ${item.veiculo === "Master" ? "selected" : ""}>Master</option>
-                    <option ${item.veiculo === "Strada" ? "selected" : ""}>Strada</option>
-                    <option ${item.veiculo === "Fiorino" ? "selected" : ""}>Fiorino</option>
-                    <option ${item.veiculo === "Effa E21" ? "selected" : ""}>Effa E21</option>
-                  </select>
-                </div>
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-6">
                   <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Responsável Logístico</label>
                   <select name="responsavel" class="form-select form-select-sm shadow-sm" required>
                     <option ${item.responsavel === "Eliege" ? "selected" : ""}>Eliege</option>
                     <option ${item.responsavel === "Mirna" ? "selected" : ""}>Mirna</option>
                     <option ${item.responsavel === "Renilson" ? "selected" : ""}>Renilson</option>
                   </select>
+                </div>
+                <div class="col-12 col-md-6">
+                  <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Veículo</label>
+                  <select name="veiculo" id="editSelectVeiculo${item.id}" class="form-select form-select-sm shadow-sm" onchange="validarKmEdicao(${item.id})" required>
+                    <option ${item.veiculo === "Master" ? "selected" : ""}>Master</option>
+                    <option ${item.veiculo === "Strada" ? "selected" : ""}>Strada</option>
+                    <option ${item.veiculo === "Fiorino" ? "selected" : ""}>Fiorino</option>
+                    <option ${item.veiculo === "Effa E21" ? "selected" : ""}>Effa E21</option>
+                  </select>
+                </div>
+                <div class="col-12 col-md-6">
+                  <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Quilometragem (KM)</label>
+                  <div class="input-group input-group-sm shadow-sm">
+                    <input type="text" name="quilometragem" id="editInputKm${item.id}" inputmode="numeric" class="form-control form-control-sm mask-km" data-veiculo-original="${item.veiculo || ""}" data-km-original="${item.quilometragem != null ? item.quilometragem : ""}" oninput="maskKM(this); validarKmEdicao(${item.id});" value="${fmtKM(item.quilometragem)}" placeholder="Ex: 45.200" required>
+                    <span class="input-group-text bg-custom-dark border-custom text-muted border-start-0">km</span>
+                  </div>
+                  <div id="editKmErro${item.id}" class="text-danger fw-semibold mt-1 d-none" style="font-size: 0.68rem;"></div>
                 </div>
               </div>
             </div>
@@ -544,6 +564,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                 <th class="py-2 px-3">Data / Hora</th>
                 <th class="py-2 px-3">Motorista</th>
                 <th class="py-2 px-3">Veículo</th>
+                <th class="py-2 px-3 d-none d-sm-table-cell">KM</th>
                 <th class="py-2 px-3 d-none d-md-table-cell">Registrado por</th>
                 <th class="py-2 px-3 text-end">Ações</th>
               </tr>
@@ -561,6 +582,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       </div>
 
       ${paginacaoHtml}
+      <script type="application/json" id="veiculosFrotaData">${JSON.stringify(veiculosFrotaLista).replace(/</g, "\\u003c")}</script>
     </div>
 
     <div class="modal fade" id="novoChecklistModal" tabindex="-1" data-bs-backdrop="static">
@@ -590,15 +612,30 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   ${motoristasCadastrados.map(m => `<option value="${m.nome}">${m.nome}</option>`).join("")}
                 </select>
               </div>
-              <div class="mb-3">
-                <label class="form-label text-muted mb-1 fw-bold" style="font-size:0.75rem;">Veículo</label>
-                <select name="veiculo" class="form-select form-select-sm shadow-sm" required>
-                  <option value="" disabled selected>Selecione...</option>
-                  <option value="Master">Renault Master</option>
-                  <option value="Strada">Fiat Strada</option>
-                  <option value="Fiorino">Fiat Fiorino</option>
-                  <option value="Effa E21">Effa E21</option>
-                </select>
+              <div class="row g-2 mb-3">
+                <div class="col-6">
+                  <label class="form-label text-muted mb-1 fw-bold" style="font-size:0.75rem;">Veículo</label>
+                  <select name="veiculo" id="wizardSelectVeiculo" class="form-select form-select-sm shadow-sm" onchange="atualizarReferenciaKmWizard()" required>
+                    <option value="" disabled selected>Selecione...</option>
+                    <option value="Master">Renault Master</option>
+                    <option value="Strada">Fiat Strada</option>
+                    <option value="Fiorino">Fiat Fiorino</option>
+                    <option value="Effa E21">Effa E21</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label text-muted mb-1 fw-bold" style="font-size:0.75rem;">Quilometragem Atual</label>
+                  <div class="input-group input-group-sm shadow-sm">
+                    <input type="text" name="quilometragem" id="wizardInputKm" inputmode="numeric" class="form-control form-control-sm mask-km" oninput="maskKM(this); validarKmWizard();" placeholder="Ex: 45.200" required>
+                    <span class="input-group-text bg-custom-darker border-custom text-muted border-start-0">km</span>
+                  </div>
+                </div>
+                <div class="col-12">
+                  <div id="wizardKmHint" class="text-muted" style="font-size: 0.7rem;">
+                    <i class="ph-bold ph-info me-1"></i>Selecione o veículo para verificar o KM da ficha técnica.
+                  </div>
+                  <div id="wizardKmErro" class="text-danger fw-semibold d-none mt-1" style="font-size: 0.72rem;"></div>
+                </div>
               </div>
               <div class="mb-3">
                 <label class="form-label text-muted mb-1 fw-bold" style="font-size:0.75rem;">Responsável Logístico</label>
@@ -1242,6 +1279,20 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           if (event) event.preventDefault();
           if (isSubmitting) return;
 
+          // Valida KM nos modais de edição antes de enviar
+          const editKmInput = form.querySelector('input[id^="editInputKm"]');
+          if (editKmInput) {
+              const editId = editKmInput.id.replace('editInputKm', '');
+              if (!window.validarKmEdicao(editId)) {
+                  editKmInput.reportValidity();
+                  return;
+              }
+          }
+          if (!form.checkValidity()) {
+              form.reportValidity();
+              return;
+          }
+
           const modalEl = form.closest('.modal');
           const modalBody = modalEl ? modalEl.querySelector('.modal-body') : null;
 
@@ -1288,7 +1339,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
                   window.mostrarToast('sucesso', 'Concluído!', titleMsg);
               } else {
-                  window.mostrarToast('erro', 'Erro', 'Não foi possível salvar os dados no servidor.');
+                  let msgErro = 'Não foi possível salvar os dados no servidor.';
+                  try {
+                      const textoErro = (await response.text() || '').trim();
+                      if (textoErro && textoErro.length < 300) msgErro = textoErro;
+                  } catch {}
+                  window.mostrarToast('erro', 'Atenção!', msgErro);
               }
           } catch (err) {
               console.error(err);
@@ -1297,6 +1353,121 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
               if (modalBody) ocultarSpinnerLocal(modalBody);
               isSubmitting = false;
           }
+      };
+
+      window.maskKM = function(i) {
+          let v = i.value.replace(/\\D/g, '');
+          if (!v) { i.value = ''; return; }
+          v = v.replace(/(\\d)(?=(\\d{3})+(?!\\d))/g, '$1.');
+          i.value = v;
+      };
+
+      function parseKmFront(val) {
+          const limpo = String(val || '').replace(/\\D/g, '');
+          return limpo ? parseInt(limpo, 10) : null;
+      }
+
+      function obterVeiculosFrota() {
+          try {
+              const el = document.getElementById('veiculosFrotaData');
+              return el ? JSON.parse(el.textContent || '[]') : [];
+          } catch {
+              return [];
+          }
+      }
+
+      function buscarKmFichaTecnica(nomeVeiculo) {
+          if (!nomeVeiculo) return null;
+          const alvo = String(nomeVeiculo).trim().toLowerCase();
+          const frota = obterVeiculosFrota();
+          const encontrados = frota.filter(v => {
+              const modelo = String(v.modelo || '').trim().toLowerCase();
+              const completo = (String(v.marca || '') + ' ' + String(v.modelo || '')).trim().toLowerCase();
+              return modelo === alvo || completo === alvo || modelo.includes(alvo) || completo.includes(alvo);
+          });
+          if (!encontrados.length) return null;
+          encontrados.sort((a, b) => Number(b.km || 0) - Number(a.km || 0));
+          return encontrados[0].km != null ? Number(encontrados[0].km) : null;
+      }
+
+      window.atualizarReferenciaKmWizard = function() {
+          const sel = document.getElementById('wizardSelectVeiculo');
+          const hint = document.getElementById('wizardKmHint');
+          const inputKm = document.getElementById('wizardInputKm');
+          if (!sel || !hint) return;
+
+          const kmFicha = buscarKmFichaTecnica(sel.value);
+          if (kmFicha !== null) {
+              hint.innerHTML = \`<i class="ph-bold ph-shield-check text-accent me-1"></i>KM na ficha técnica: <strong class="text-white">\${kmFicha.toLocaleString('pt-BR')} km</strong> (não pode ser menor)\`;
+              if (inputKm) inputKm.placeholder = kmFicha.toLocaleString('pt-BR');
+          } else if (sel.value) {
+              hint.innerHTML = '<i class="ph-bold ph-info me-1"></i>Informe a quilometragem atual exibida no painel do veículo.';
+          } else {
+              hint.innerHTML = '<i class="ph-bold ph-info me-1"></i>Selecione o veículo para verificar o KM da ficha técnica.';
+          }
+          window.validarKmWizard();
+      };
+
+      window.validarKmWizard = function() {
+          const sel = document.getElementById('wizardSelectVeiculo');
+          const inputKm = document.getElementById('wizardInputKm');
+          const erroEl = document.getElementById('wizardKmErro');
+          if (!sel || !inputKm) return true;
+
+          const kmFicha = buscarKmFichaTecnica(sel.value);
+          const kmDigitado = parseKmFront(inputKm.value);
+
+          if (kmFicha !== null && kmDigitado !== null && kmDigitado < kmFicha) {
+              const msg = \`O KM não pode ser menor que \${kmFicha.toLocaleString('pt-BR')} km (registrado na ficha técnica).\`;
+              inputKm.setCustomValidity(msg);
+              inputKm.classList.add('border-danger');
+              if (erroEl) {
+                  erroEl.innerHTML = \`<i class="ph-bold ph-warning-circle me-1"></i>\${msg}\`;
+                  erroEl.classList.remove('d-none');
+              }
+              return false;
+          }
+
+          inputKm.setCustomValidity('');
+          inputKm.classList.remove('border-danger');
+          if (erroEl) {
+              erroEl.innerHTML = '';
+              erroEl.classList.add('d-none');
+          }
+          return true;
+      };
+
+      window.validarKmEdicao = function(id) {
+          const sel = document.getElementById('editSelectVeiculo' + id);
+          const inputKm = document.getElementById('editInputKm' + id);
+          const erroEl = document.getElementById('editKmErro' + id);
+          if (!sel || !inputKm) return true;
+
+          const kmFicha = buscarKmFichaTecnica(sel.value);
+          const kmDigitado = parseKmFront(inputKm.value);
+          const veicOrig = inputKm.dataset.veiculoOriginal || '';
+          const kmOrig = inputKm.dataset.kmOriginal !== '' ? parseInt(inputKm.dataset.kmOriginal, 10) : null;
+
+          const manteveHistorico = veicOrig === sel.value && kmOrig !== null && kmDigitado === kmOrig;
+
+          if (kmFicha !== null && kmDigitado !== null && kmDigitado < kmFicha && !manteveHistorico) {
+              const msg = \`Não pode ser menor que \${kmFicha.toLocaleString('pt-BR')} km (ficha técnica).\`;
+              inputKm.setCustomValidity(msg);
+              inputKm.classList.add('border-danger');
+              if (erroEl) {
+                  erroEl.innerHTML = \`<i class="ph-bold ph-warning-circle me-1"></i>\${msg}\`;
+                  erroEl.classList.remove('d-none');
+              }
+              return false;
+          }
+
+          inputKm.setCustomValidity('');
+          inputKm.classList.remove('border-danger');
+          if (erroEl) {
+              erroEl.innerHTML = '';
+              erroEl.classList.add('d-none');
+          }
+          return true;
       };
 
       // ==========================================
@@ -1341,6 +1512,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       function validateForm(tabIndex) {
         const steps = document.getElementsByClassName("wizard-step");
         if(steps.length === 0) return true;
+        if (tabIndex === 0) {
+          window.validarKmWizard();
+        }
         const step = steps[tabIndex];
         const inputs = step.querySelectorAll("input[required], select[required], textarea[required]");
         let valid = true;
@@ -1370,6 +1544,21 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       window.resetWizard = function() {
         currentTab = 0;
         showTab(0);
+        const inputKm = document.getElementById('wizardInputKm');
+        const erroEl = document.getElementById('wizardKmErro');
+        const hintEl = document.getElementById('wizardKmHint');
+        if (inputKm) {
+            inputKm.setCustomValidity('');
+            inputKm.classList.remove('border-danger');
+            inputKm.placeholder = 'Ex: 45.200';
+        }
+        if (erroEl) {
+            erroEl.innerHTML = '';
+            erroEl.classList.add('d-none');
+        }
+        if (hintEl) {
+            hintEl.innerHTML = '<i class="ph-bold ph-info me-1"></i>Selecione o veículo para verificar o KM da ficha técnica.';
+        }
       };
 
       window.addEventListener('load', () => {

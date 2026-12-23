@@ -60,7 +60,7 @@ async function garantirTabelaAlertas() {
          FROM INFORMATION_SCHEMA.COLUMNS
          WHERE TABLE_SCHEMA = DATABASE()
            AND TABLE_NAME = 'veiculo_alertas'
-           AND COLUMN_NAME IN ('proxima_data', 'documento', 'ativo')`
+           AND COLUMN_NAME IN ('proxima_data', 'documento', 'ativo', 'oficina', 'mecanico', 'valor')`
     );
     const existentes = new Set((cols || []).map(c => c.COLUMN_NAME));
     if (!existentes.has("proxima_data")) {
@@ -71,6 +71,15 @@ async function garantirTabelaAlertas() {
     }
     if (!existentes.has("ativo")) {
         await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN ativo TINYINT(1) NOT NULL DEFAULT 1 AFTER documento");
+    }
+    if (!existentes.has("oficina")) {
+        await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN oficina VARCHAR(120) NULL AFTER ativo");
+    }
+    if (!existentes.has("mecanico")) {
+        await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN mecanico VARCHAR(120) NULL AFTER oficina");
+    }
+    if (!existentes.has("valor")) {
+        await dbPromise.query("ALTER TABLE veiculo_alertas ADD COLUMN valor DECIMAL(10,2) NULL AFTER mecanico");
     }
 
     tabelaAlertasCriada = true;
@@ -235,7 +244,7 @@ function removerArquivoUpload(relPath) {
     if (!relPath) return;
     const p = path.join(__dirname, "..", "uploads", relPath);
     if (fs.existsSync(p)) {
-        fs.unlink(p, () => {});
+        fs.unlink(p, () => { });
     }
 }
 
@@ -576,11 +585,14 @@ router.post("/veiculos/alertas/registrar-troca/:alertaId", uploadVeiculosManuten
         const novaProximaData = renovar ? (proxima_data || alerta.proxima_data || null) : null;
         const obsFinalAlerta = obsInformada || alerta.observacao || null;
         const docFinalAlerta = documento || alerta.documento || null;
+        const oficinaFinal = oficina && String(oficina).trim() ? String(oficina).trim() : (alerta.oficina || null);
+        const mecanicoFinal = mecanico && String(mecanico).trim() ? String(mecanico).trim() : (alerta.mecanico || null);
+        const valorFinal = valor !== undefined && String(valor).trim() !== "" ? parseDecimalValor(valor) : (alerta.valor ?? null);
         const novoAtivo = renovar ? 1 : 0;
 
         await dbPromise.query(
-            "UPDATE veiculo_alertas SET ultimo_km = ?, ultima_data = ?, proxima_data = ?, observacao = ?, documento = ?, ativo = ?, atualizado_por = ? WHERE id = ?",
-            [kmTroca, dataTroca, novaProximaData, obsFinalAlerta, docFinalAlerta, novoAtivo, req.session.user.nome, alertaId]
+            "UPDATE veiculo_alertas SET ultimo_km = ?, ultima_data = ?, proxima_data = ?, observacao = ?, documento = ?, ativo = ?, oficina = ?, mecanico = ?, valor = ?, atualizado_por = ? WHERE id = ?",
+            [kmTroca, dataTroca, novaProximaData, obsFinalAlerta, docFinalAlerta, novoAtivo, oficinaFinal, mecanicoFinal, valorFinal, req.session.user.nome, alertaId]
         );
 
         if (kmTroca > 0) {

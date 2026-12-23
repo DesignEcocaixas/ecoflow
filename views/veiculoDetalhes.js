@@ -271,17 +271,51 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
                     <div class="modal-section-card mb-3">
                       <div class="row g-3">
                         <div class="col-6">
+                          <label class="modal-field-label">Oficina</label>
+                          <input type="text" name="oficina" class="form-control form-control-sm" value="${escapeAttr(a.oficina || "")}" placeholder="Nome da oficina" required>
+                        </div>
+                        <div class="col-6">
+                          <label class="modal-field-label">Mecânico</label>
+                          <input type="text" name="mecanico" class="form-control form-control-sm" value="${escapeAttr(a.mecanico || "")}" placeholder="Responsável" required>
+                        </div>
+                        <div class="col-12">
+                          <label class="modal-field-label">Observação (opcional)</label>
+                          <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Ex: Marca do óleo, peças trocadas ou detalhes da troca..."></textarea>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="modal-section-card mb-3">
+                      <div class="row g-2">
+                        <div class="col-12 col-md-4">
                           <label class="modal-field-label">Data da Troca</label>
                           <input type="date" name="ultima_data" class="form-control form-control-sm" value="${hojeIso}" required>
                         </div>
-                        <div class="col-6">
+                        <div class="col-6 col-md-4">
                           <label class="modal-field-label">KM na Troca</label>
                           <div class="input-group input-group-sm">
                             <input type="text" name="ultimo_km" class="form-control form-control-sm mask-km" oninput="maskKM(this)" value="${fmtKM(veiculo.km)}" required>
                             <span class="input-group-text">km</span>
                           </div>
                         </div>
-                        <div class="col-12 pt-1">
+                        <div class="col-6 col-md-4">
+                          <label class="modal-field-label">Valor Total</label>
+                          <div class="input-group input-group-sm">
+                            <span class="input-group-text">R$</span>
+                            <input type="text" name="valor" class="form-control form-control-sm mask-moeda" oninput="maskMoeda(this)" placeholder="0,00" required>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="modal-section-card mb-3">
+                      <label class="modal-field-label">Anexar Nota Fiscal / Comprovante (opcional)</label>
+                      <input type="file" name="documento" class="form-control form-control-sm" accept=".pdf,image/*">
+                    </div>
+
+                    <div class="modal-section-card">
+                      <div class="row g-2">
+                        <div class="col-12">
                           <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" name="renovar_alerta" value="1" id="checkRenovarAlerta${a.id}" checked onchange="toggleRenovarAlerta(${a.id}, this.checked)">
                             <label class="form-check-label text-white fw-semibold" for="checkRenovarAlerta${a.id}" style="font-size: 0.78rem;">
@@ -292,57 +326,26 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
                         ${
                           a.usa_meses
                             ? `
-                        <div class="col-12" id="blocoProximaDataTroca${a.id}">
+                        <div class="col-12 mt-2" id="blocoProximaDataTroca${a.id}">
                           <label class="modal-field-label">Dia para o Próximo Alerta</label>
                           <input type="date" name="proxima_data" class="form-control form-control-sm" value="${proxSugeridaIso}" required>
                         </div>`
                             : ""
                         }
-                      </div>
-                      <small id="avisoRenovarTroca${a.id}" class="text-white-50 d-block mt-2" style="font-size: 0.7rem;">
-                        <i class="fa-solid fa-circle-info text-accent me-1"></i> A contagem da próxima troca será reiniciada automaticamente.
-                      </small>
-                      <small id="avisoNaoRenovarTroca${a.id}" class="text-warning d-none mt-2" style="font-size: 0.7rem;">
-                        <i class="fa-solid fa-clock-rotate-left me-1"></i> Sem renovação, este alerta sairá do container de alertas e irá para Manutenções Recorrentes.
-                      </small>
-                    </div>
-
-                    <div class="modal-section-card mb-3">
-                      <div class="row g-3">
                         <div class="col-12">
-                          <label class="modal-field-label">Observação (opcional)</label>
-                          <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Ex: Marca do óleo, peças trocadas ou detalhes da troca..."></textarea>
+                          <small id="avisoRenovarTroca${a.id}" class="text-white-50 d-block" style="font-size: 0.7rem;">
+                            <i class="fa-solid fa-circle-info text-accent me-1"></i> A contagem da próxima troca será reiniciada automaticamente.
+                          </small>
+                          <small id="avisoNaoRenovarTroca${a.id}" class="text-warning d-none" style="font-size: 0.7rem;">
+                            <i class="fa-solid fa-clock-rotate-left me-1"></i> Sem renovação, este alerta sairá do container de alertas e irá para Manutenções Recorrentes.
+                          </small>
                         </div>
-                        <div class="col-12">
-                          <label class="modal-field-label">Anexar Nota Fiscal / Comprovante (opcional)</label>
-                          <input type="file" name="documento" class="form-control form-control-sm" accept=".pdf,image/*">
-                        </div>
-                      </div>
-                    </div>
-
-                    <div class="modal-section-card">
-                      <div class="form-check mb-0">
-                        <input class="form-check-input" type="checkbox" name="lancar_historico" value="1" id="checkLancarHist${a.id}" onchange="toggleCamposHistoricoTroca(${a.id}, this.checked)">
-                        <label class="form-check-label text-white fw-medium" for="checkLancarHist${a.id}" style="font-size: 0.78rem;">
-                          Lançar também no Histórico de Manutenção
-                        </label>
-                      </div>
-                      <div id="camposHistTroca${a.id}" class="d-none mt-3 pt-3 border-top border-custom">
-                        <div class="row g-2">
-                          <div class="col-6">
-                            <label class="modal-field-label">Oficina</label>
-                            <input type="text" name="oficina" class="form-control form-control-sm" placeholder="Ex: Auto Center">
-                          </div>
-                          <div class="col-6">
-                            <label class="modal-field-label">Mecânico</label>
-                            <input type="text" name="mecanico" class="form-control form-control-sm" placeholder="Nome">
-                          </div>
-                          <div class="col-12">
-                            <label class="modal-field-label">Valor Total</label>
-                            <div class="input-group input-group-sm">
-                              <span class="input-group-text">R$</span>
-                              <input type="text" name="valor" class="form-control form-control-sm mask-moeda" oninput="maskMoeda(this)" placeholder="0,00">
-                            </div>
+                        <div class="col-12 pt-2 mt-1 border-top border-custom">
+                          <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="lancar_historico" value="1" id="checkLancarHist${a.id}" checked>
+                            <label class="form-check-label text-white-50" for="checkLancarHist${a.id}" style="font-size: 0.75rem;">
+                              Lançar também no Histórico de Manutenção
+                            </label>
                           </div>
                         </div>
                       </div>
@@ -655,7 +658,9 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
                   <div class="d-flex flex-wrap gap-3 text-muted mt-1" style="font-size: 0.72rem;">
                     <span><i class="fa-regular fa-calendar me-1 text-accent"></i> Última troca: ${fmtData(a.ultima_data)}</span>
                     ${a.ultimo_km != null ? `<span><i class="fa-solid fa-gauge-high me-1"></i> ${fmtKM(a.ultimo_km)} km</span>` : ""}
-                    ${a.intervalo_km ? `<span><i class="fa-solid fa-arrows-rotate me-1"></i> Ciclo: ${fmtKM(a.intervalo_km)} km</span>` : ""}
+                    ${a.oficina ? `<span><i class="fa-solid fa-wrench me-1"></i> ${escapeHtml(a.oficina)}</span>` : ""}
+                    ${a.mecanico ? `<span><i class="fa-solid fa-user-gear me-1"></i> ${escapeHtml(a.mecanico)}</span>` : ""}
+                    ${a.valor != null && Number(a.valor) > 0 ? `<span class="text-accent fw-semibold"><i class="fa-solid fa-coins me-1"></i> R$ ${fmtMoeda(a.valor)}</span>` : ""}
                   </div>
                   ${
                     a.observacao

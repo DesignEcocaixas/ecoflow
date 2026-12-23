@@ -1469,7 +1469,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
             <!-- Coluna de Informações Principais -->
             <div class="col-12 col-lg-5 order-2 order-lg-1">
               <span class="hero-kicker mb-3">
-                <i class="fa-solid fa-car-side"></i> Ficha Técnica & Manutenção
+                <i class="fa-solid fa-car-side"></i> Ficha de Manutenção
               </span>
 
               <h1 class="hero-title mb-2">

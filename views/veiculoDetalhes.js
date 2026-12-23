@@ -1079,12 +1079,14 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
       .input-group-text { background-color: #242424; color: rgba(255,255,255,0.6); }
 
       /* =====================================================================
-         HERO ESTILO PÁGINA DE DESCRIÇÃO DE CURSO (DEGRADÊ DE CIMA PARA BAIXO)
+         HERO ESTILO PÁGINA DE DESCRIÇÃO DE CURSO (PARALLAX POR TRÁS)
       ===================================================================== */
       .vehicle-hero {
-        position: relative;
+        position: sticky;
+        top: 0;
+        z-index: 1;
         overflow: hidden;
-        padding: 24px 32px 44px 32px;
+        padding: 24px 32px 48px 32px;
         background: linear-gradient(
           180deg,
           #0c3322 0%,
@@ -1112,6 +1114,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         z-index: 2;
         max-width: 1320px;
         margin: 0 auto;
+        will-change: transform, opacity;
       }
 
       .hero-kicker {
@@ -1379,14 +1382,24 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
       }
 
       /* =====================================================================
-         CORPO PRINCIPAL (LAYOUT 2 COLUNAS ESTILO PÁGINA DE CURSO)
+         CORPO PRINCIPAL (SOBREPÕE O HERO COM EFEITO PARALLAX)
       ===================================================================== */
+      .course-body-sheet {
+        position: relative;
+        z-index: 10;
+        background-color: #1f1f1f;
+        margin-top: -16px;
+        padding-top: 24px;
+        border-top: 1px solid rgba(255,255,255,0.06);
+        box-shadow: 0 -24px 48px rgba(0, 0, 0, 0.65);
+      }
+
       .course-body-container {
         max-width: 1320px;
-        margin: -14px auto 0 auto;
+        margin: 0 auto;
         padding: 0 32px 36px 32px;
         position: relative;
-        z-index: 3;
+        z-index: 11;
       }
 
       .section-box {
@@ -1569,8 +1582,9 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         body { flex-direction: column; }
         .sidebar { display: none; }
         .content { width: 100%; }
-        .vehicle-hero { padding: 18px 16px 32px 16px; }
-        .course-body-container { padding: 0 16px 24px 16px; margin-top: 0; }
+        .vehicle-hero { padding: 18px 16px 34px 16px; }
+        .course-body-sheet { margin-top: -10px; padding-top: 18px; }
+        .course-body-container { padding: 0 16px 24px 16px; }
         .vehicle-png-stage { min-height: 225px; }
         .vehicle-hero-png { max-width: 82%; max-height: 220px; }
         .hero-bg-vehicle.pos-prev,
@@ -1695,9 +1709,10 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         </div>
       </section>
 
-      <!-- CONTEÚDO EM 2 COLUNAS -->
-      <div class="course-body-container">
-        <div class="row g-4">
+      <!-- CONTEÚDO EM 2 COLUNAS (SOBREPOSIÇÃO PARALLAX) -->
+      <div class="course-body-sheet">
+        <div class="course-body-container">
+          <div class="row g-4">
 
           <!-- COLUNA PRINCIPAL (ALERTAS + HISTÓRICO DE MANUTENÇÃO) -->
           <div class="col-12 col-lg-8 d-flex flex-column gap-4">
@@ -1852,6 +1867,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
             </div>
           </div>
 
+          </div>
         </div>
       </div>
     </div>
@@ -2353,6 +2369,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
 
             mostrarToast('sucesso', 'Concluído!', titleMsg);
             initBuscaHistorico();
+            initParallaxHero();
           } else {
             mostrarToast('erro', 'Erro no Servidor', 'Não foi possível salvar os dados.');
           }
@@ -2419,7 +2436,48 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         };
       }
 
-      window.addEventListener('load', initBuscaHistorico);
+      function initParallaxHero() {
+        const contentEl = document.querySelector('.content');
+        if (!contentEl) return;
+
+        let ticking = false;
+        const aplicarParallax = () => {
+          ticking = false;
+          const hero = contentEl.querySelector('.vehicle-hero');
+          const heroInner = contentEl.querySelector('.vehicle-hero-inner');
+          const heroPng = contentEl.querySelector('.vehicle-hero-png');
+          if (!hero || !heroInner) return;
+
+          const scrollTop = contentEl.scrollTop;
+          const heroHeight = hero.offsetHeight || 400;
+          const progress = Math.min(1, Math.max(0, scrollTop / heroHeight));
+
+          heroInner.style.transform =
+            'translate3d(0, ' + Math.round(-scrollTop * 0.22) + 'px, 0) scale(' + (1 - progress * 0.04).toFixed(4) + ')';
+          heroInner.style.opacity = Math.max(0.12, 1 - progress * 0.85).toFixed(3);
+
+          if (heroPng) {
+            heroPng.style.transform = 'translate3d(0, ' + Math.round(scrollTop * 0.1) + 'px, 0)';
+          }
+        };
+
+        if (!contentEl.dataset.parallaxBound) {
+          contentEl.dataset.parallaxBound = '1';
+          contentEl.addEventListener('scroll', () => {
+            if (!ticking) {
+              ticking = true;
+              window.requestAnimationFrame(aplicarParallax);
+            }
+          }, { passive: true });
+        }
+
+        aplicarParallax();
+      }
+
+      window.addEventListener('load', () => {
+        initBuscaHistorico();
+        initParallaxHero();
+      });
     </script>
     <script src="/script/checkLogin.js"></script>
   </body>

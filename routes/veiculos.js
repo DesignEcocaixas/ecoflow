@@ -320,6 +320,10 @@ router.get("/veiculos/:id", async (req, res) => {
             [id]
         );
 
+        const [todosVeiculos] = await dbPromise.query(
+            "SELECT id, marca, modelo, ano, placa, foto FROM veiculos ORDER BY id DESC"
+        );
+
         const ordemPrioridade = { vencido: 0, proximo: 1, ok: 2 };
         const todosAlertas = (alertasRaw || []).map(a => calcularStatusAlerta(a, veiculo.km));
 
@@ -331,7 +335,16 @@ router.get("/veiculos/:id", async (req, res) => {
             .filter(a => Number(a.ativo ?? 1) === 0)
             .sort((a, b) => new Date(b.atualizado_em || b.ultima_data || 0) - new Date(a.atualizado_em || a.ultima_data || 0));
 
-        res.send(veiculoDetalhes(req.session.user, veiculo, checklists || [], alertasAtivos, alertasRecorrentes));
+        res.send(
+            veiculoDetalhes(
+                req.session.user,
+                veiculo,
+                checklists || [],
+                alertasAtivos,
+                alertasRecorrentes,
+                todosVeiculos || []
+            )
+        );
     } catch (err) {
         console.error("Erro ao carregar detalhes do veículo:", err);
         res.redirect("/veiculos");

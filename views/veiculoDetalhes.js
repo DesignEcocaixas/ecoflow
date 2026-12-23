@@ -2,7 +2,7 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
-function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alertasRecorrentes = []) {
+function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alertasRecorrentes = [], todosVeiculos = []) {
   const termosHTML = termosComponent(usuario);
 
   const escapeAttr = (str) =>
@@ -66,6 +66,70 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
          <i class="fa-solid fa-car-side"></i>
          <span>Sem imagem cadastrada</span>
        </div>`;
+
+  // Veículos de fundo no Hero (efeito slider com clique para alternar)
+  const listaFrota = Array.isArray(todosVeiculos) ? todosVeiculos : [];
+  const idxAtualFrota = listaFrota.findIndex((item) => Number(item.id) === Number(veiculo.id));
+
+  let veiculoPrev1 = null;
+  let veiculoNext1 = null;
+  let veiculoPrev2 = null;
+  let veiculoNext2 = null;
+
+  if (listaFrota.length === 2) {
+    veiculoNext1 = listaFrota.find((item) => Number(item.id) !== Number(veiculo.id)) || null;
+  } else if (listaFrota.length >= 3) {
+    const baseIdx = idxAtualFrota >= 0 ? idxAtualFrota : 0;
+    const totalFrota = listaFrota.length;
+    veiculoPrev1 = listaFrota[(baseIdx - 1 + totalFrota) % totalFrota];
+    veiculoNext1 = listaFrota[(baseIdx + 1) % totalFrota];
+
+    if (totalFrota >= 5) {
+      veiculoPrev2 = listaFrota[(baseIdx - 2 + totalFrota) % totalFrota];
+      veiculoNext2 = listaFrota[(baseIdx + 2) % totalFrota];
+    }
+  }
+
+  const renderBgSliderVehicle = (vItem, posClass, mostrarLabel = true) => {
+    if (!vItem) return "";
+    const isPrev = posClass.startsWith("pos-prev");
+    const titulo = `${vItem.marca || ""} ${vItem.modelo || ""}`.trim();
+    const midia = vItem.foto
+      ? `<img src="/uploads/${vItem.foto}"
+              onerror="this.style.display='none'; this.nextElementSibling.classList.remove('d-none');"
+              alt="${escapeAttr(titulo)}"
+              class="hero-bg-vehicle-img"
+              draggable="false" />
+         <div class="hero-bg-vehicle-empty d-none">
+           <i class="fa-solid fa-car-side"></i>
+         </div>`
+      : `<div class="hero-bg-vehicle-empty">
+           <i class="fa-solid fa-car-side"></i>
+         </div>`;
+
+    const labelHtml = mostrarLabel
+      ? `<span class="hero-bg-vehicle-label">
+           ${isPrev ? `<i class="fa-solid fa-chevron-left me-1"></i>` : ""}
+           <span class="text-truncate">${escapeHtml(vItem.modelo || titulo)}</span>
+           ${!isPrev ? `<i class="fa-solid fa-chevron-right ms-1"></i>` : ""}
+         </span>`
+      : "";
+
+    return `
+      <a href="/veiculos/${vItem.id}"
+         class="hero-bg-vehicle ${posClass}"
+         title="Abrir ${escapeAttr(titulo)}">
+        ${midia}
+        ${labelHtml}
+      </a>
+    `;
+  };
+
+  const fundoSliderVeiculosHtml =
+    renderBgSliderVehicle(veiculoPrev2, "pos-prev-2", false) +
+    renderBgSliderVehicle(veiculoNext2, "pos-next-2", false) +
+    renderBgSliderVehicle(veiculoPrev1, "pos-prev", true) +
+    renderBgSliderVehicle(veiculoNext1, "pos-next", true);
 
   // Métricas resumidas do veículo
   const totalGasto = checklists.reduce((acc, c) => acc + Number(c.valor || 0), 0);
@@ -1142,14 +1206,14 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         color: #ff6b7a;
       }
 
-      /* Destaque GRANDE do Veículo PNG (sem hover scale) */
+      /* Destaque GRANDE do Veículo PNG + Veículos de fundo estilo slider */
       .vehicle-png-stage {
         position: relative;
         display: flex;
         align-items: center;
         justify-content: center;
-        min-height: 290px;
-        padding: 4px 0 18px 0;
+        min-height: 310px;
+        padding: 8px 0 22px 0;
       }
 
       .vehicle-png-stage::after {
@@ -1158,12 +1222,12 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         bottom: 6px;
         left: 50%;
         transform: translateX(-50%);
-        width: 82%;
+        width: 74%;
         height: 32px;
-        background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.78) 0%, rgba(8, 192, 104, 0.14) 45%, transparent 75%);
+        background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.82) 0%, rgba(8, 192, 104, 0.16) 45%, transparent 75%);
         filter: blur(7px);
         pointer-events: none;
-        z-index: 1;
+        z-index: 4;
       }
 
       .vehicle-png-stage.sem-foto::after {
@@ -1172,17 +1236,120 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
 
       .vehicle-hero-png {
         position: relative;
-        z-index: 2;
+        z-index: 5;
         width: 100%;
-        max-width: 660px;
-        max-height: 360px;
+        max-width: 560px;
+        max-height: 340px;
         object-fit: contain;
-        filter: drop-shadow(0 24px 30px rgba(0, 0, 0, 0.78));
+        pointer-events: none;
+        filter: drop-shadow(0 24px 30px rgba(0, 0, 0, 0.82));
+      }
+
+      .hero-bg-vehicle {
+        position: absolute;
+        top: 50%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        transition: opacity 0.25s ease, filter 0.25s ease;
+      }
+
+      .hero-bg-vehicle.pos-prev,
+      .hero-bg-vehicle.pos-next {
+        width: 48%;
+        max-width: 300px;
+        z-index: 2;
+        opacity: 0.34;
+        filter: brightness(0.6) saturate(0.75) blur(0.4px);
+      }
+
+      .hero-bg-vehicle.pos-prev {
+        left: -6%;
+        transform: translateY(-58%) scale(0.8);
+      }
+
+      .hero-bg-vehicle.pos-next {
+        right: -6%;
+        transform: translateY(-58%) scale(0.8);
+      }
+
+      .hero-bg-vehicle.pos-prev:hover,
+      .hero-bg-vehicle.pos-next:hover {
+        opacity: 0.85;
+        filter: brightness(0.96) saturate(1);
+        z-index: 3;
+      }
+
+      .hero-bg-vehicle.pos-prev-2,
+      .hero-bg-vehicle.pos-next-2 {
+        width: 36%;
+        max-width: 210px;
+        z-index: 1;
+        opacity: 0.15;
+        filter: brightness(0.45) saturate(0.6) blur(1px);
+      }
+
+      .hero-bg-vehicle.pos-prev-2 {
+        left: -14%;
+        transform: translateY(-64%) scale(0.64);
+      }
+
+      .hero-bg-vehicle.pos-next-2 {
+        right: -14%;
+        transform: translateY(-64%) scale(0.64);
+      }
+
+      .hero-bg-vehicle.pos-prev-2:hover,
+      .hero-bg-vehicle.pos-next-2:hover {
+        opacity: 0.45;
+        filter: brightness(0.8) saturate(0.9);
+      }
+
+      .hero-bg-vehicle-img {
+        width: 100%;
+        max-height: 175px;
+        object-fit: contain;
+        filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.72));
+      }
+
+      .hero-bg-vehicle-empty {
+        width: 130px;
+        height: 85px;
+        border-radius: 8px;
+        border: 1px dashed rgba(255, 255, 255, 0.16);
+        background: rgba(0, 0, 0, 0.25);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: rgba(255, 255, 255, 0.35);
+        font-size: 2rem;
+      }
+
+      .hero-bg-vehicle-label {
+        margin-top: 6px;
+        display: inline-flex;
+        align-items: center;
+        max-width: 150px;
+        padding: 3px 9px;
+        border-radius: 5px;
+        background: rgba(0, 0, 0, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: rgba(255, 255, 255, 0.85);
+        font-size: 0.66rem;
+        font-weight: 600;
+        backdrop-filter: blur(4px);
+      }
+
+      .hero-bg-vehicle:hover .hero-bg-vehicle-label {
+        border-color: rgba(8, 192, 104, 0.55);
+        color: #7ef2b6;
       }
 
       .vehicle-hero-empty {
         position: relative;
-        z-index: 2;
+        z-index: 5;
         width: 100%;
         max-width: 440px;
         height: 220px;
@@ -1399,8 +1566,20 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         .content { width: 100%; }
         .vehicle-hero { padding: 18px 16px 32px 16px; }
         .course-body-container { padding: 0 16px 24px 16px; margin-top: 0; }
-        .vehicle-png-stage { min-height: 220px; }
-        .vehicle-hero-png { max-height: 250px; }
+        .vehicle-png-stage { min-height: 225px; }
+        .vehicle-hero-png { max-width: 82%; max-height: 220px; }
+        .hero-bg-vehicle.pos-prev,
+        .hero-bg-vehicle.pos-next {
+          width: 44%;
+          max-width: 165px;
+          opacity: 0.28;
+        }
+        .hero-bg-vehicle.pos-prev { left: -4%; transform: translateY(-56%) scale(0.76); }
+        .hero-bg-vehicle.pos-next { right: -4%; transform: translateY(-56%) scale(0.76); }
+        .hero-bg-vehicle.pos-prev-2,
+        .hero-bg-vehicle.pos-next-2 { display: none; }
+        .hero-bg-vehicle-img { max-height: 115px; }
+        .hero-bg-vehicle-label { font-size: 0.58rem; padding: 2px 6px; }
       }
       .offcanvas { background-color: #1f1f1f !important; }
     </style>
@@ -1500,9 +1679,10 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
               </div>
             </div>
 
-            <!-- Coluna do Veículo PNG em Destaque Grande -->
+            <!-- Coluna do Veículo PNG em Destaque Grande + Fundo estilo Slider -->
             <div class="col-12 col-lg-7 order-1 order-lg-2">
               <div class="vehicle-png-stage ${temFotoHero ? "" : "sem-foto"}">
+                ${fundoSliderVeiculosHtml}
                 ${midiaHeroHtml}
               </div>
             </div>

@@ -180,6 +180,29 @@ function calcularStatusAlerta(alerta, kmAtualVeiculo) {
     };
 }
 
+async function registrarNotificacao(mensagem, tipo = "veiculo") {
+    try {
+        await db.promise().query(
+            "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, ?)",
+            [mensagem, tipo]
+        );
+    } catch (err) {
+        // Fallback caso a coluna tipo seja um ENUM sem 'veiculo'
+        if (err && (err.errno === 1265 || err.code === "WARN_DATA_TRUNCATED") && tipo !== "caixa") {
+            try {
+                await db.promise().query(
+                    "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'caixa')",
+                    [mensagem]
+                );
+                return;
+            } catch (errFallback) {
+                console.error("Erro no fallback de notificação:", errFallback);
+            }
+        }
+        console.error("Erro ao registrar notificação de veículo:", err);
+    }
+}
+
 function removerArquivoUpload(relPath) {
     if (!relPath) return;
     const p = path.join(__dirname, "..", "uploads", relPath);
@@ -299,9 +322,9 @@ router.post("/veiculos/novo", uploadVeiculosFotos.single("foto"), async (req, re
             [marca, modelo, placaNorm, Number(ano), parseIntKM(km), foto, req.session.user.nome]
         );
 
-        await dbPromise.query(
-            "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'veiculo')",
-            [`Veículo ${marca} ${modelo}${placaNorm ? ` (${placaNorm})` : ` (${ano})`} cadastrado por ${req.session.user.nome}`]
+        await registrarNotificacao(
+            `Veículo ${marca} ${modelo}${placaNorm ? ` (${placaNorm})` : ` (${ano})`} cadastrado por ${req.session.user.nome}`,
+            "veiculo"
         );
 
         res.redirect("/veiculos");
@@ -341,9 +364,9 @@ router.post("/veiculos/editar/:id", uploadVeiculosFotos.single("foto"), async (r
             );
         }
 
-        await dbPromise.query(
-            "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'veiculo')",
-            [`Veículo ${marca} ${modelo}${placaNorm ? ` (${placaNorm})` : ` (${ano})`} editado por ${req.session.user.nome}`]
+        await registrarNotificacao(
+            `Veículo ${marca} ${modelo}${placaNorm ? ` (${placaNorm})` : ` (${ano})`} editado por ${req.session.user.nome}`,
+            "veiculo"
         );
 
         res.redirect(destino);
@@ -391,8 +414,10 @@ router.post("/veiculos/excluir/:id", async (req, res) => {
         await dbPromise.query("DELETE FROM veiculos WHERE id = ?", [id]);
 
         if (foto) removerArquivoUpload(foto);
-        await dbPromise.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'veiculo')",
-            [`Veículo ${marca} ${modelo} (${ano}) excluído por ${req.session.user.nome}`]);
+        await registrarNotificacao(
+            `Veículo ${marca} ${modelo} (${ano}) excluído por ${req.session.user.nome}`,
+            "veiculo"
+        );
 
         res.redirect("/veiculos");
     } catch (err) {
@@ -528,9 +553,9 @@ router.post("/veiculos/alertas/registrar-troca/:alertaId", async (req, res) => {
             );
         }
 
-        await dbPromise.query(
-            "INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'veiculo')",
-            [`${req.session.user.nome} registrou troca de "${alerta.item}" no veículo #${alerta.veiculo_id}`]
+        await registrarNotificacao(
+            `${req.session.user.nome} registrou troca de "${alerta.item}" no veículo #${alerta.veiculo_id}`,
+            "veiculo"
         );
 
         res.redirect(`/veiculos/${alerta.veiculo_id}`);
@@ -578,7 +603,7 @@ router.post("/veiculos/:id/checklists/novo", uploadVeiculosManutencao.single("do
          (veiculo_id, servico, oficina, mecanico, valor, data_servico, km_servico, documento, atualizado_por)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id, servico, oficina, mecanico, valorNum, data_servico, kmNum, documento, req.session.user.nome],
-        (err) => {
+        async (err) => {
             if (err) {
                 console.error("Erro ao inserir checklist do veículo:", err);
                 return res.send("Erro ao cadastrar checklist do veículo.");
@@ -586,8 +611,10 @@ router.post("/veiculos/:id/checklists/novo", uploadVeiculosManutencao.single("do
             if (kmNum > 0) {
                 db.query("UPDATE veiculos SET km = GREATEST(COALESCE(km, 0), ?) WHERE id = ?", [kmNum, id]);
             }
-            db.query("INSERT INTO notificacoes (mensagem, tipo) VALUES (?, 'veiculo')",
-                [`Checklist (${oficina}) adicionado ao veículo #${id} por ${req.session.user.nome}`]);
+            await registrarNotificacao(
+                `Checklist (${oficina}) adicionado ao veículo #${id} por ${req.session.user.nome}`,
+                "veiculo"
+            );
             res.redirect(destino);
         }
     );

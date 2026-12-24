@@ -160,12 +160,13 @@ router.get("/checklist-motoristas", (req, res) => {
 
                 const filtrosData = rowsFiltros && !errFiltros ? rowsFiltros : [];
 
-               // BUSCA MOTORISTAS CADASTRADOS NA TABELA DE USUÁRIOS
-                db.query("SELECT nome FROM usuarios WHERE tipo_usuario = 'motorista' ORDER BY nome ASC", (errMot, motoristas) => {
-                    const motoristasCadastrados = motoristas && !errMot ? motoristas : [];
+               // BUSCA USUÁRIOS (COM FOTO) PARA MOTORISTAS E "REGISTRADO POR"
+                db.query("SELECT nome, foto, tipo_usuario FROM usuarios ORDER BY nome ASC", (errUsu, usuariosRows) => {
+                    const usuariosCadastrados = usuariosRows && !errUsu ? usuariosRows : [];
+                    const motoristasCadastrados = usuariosCadastrados.filter(u => u.tipo_usuario === "motorista");
 
-                    // BUSCA VEÍCULOS E SEUS KMs ATUAIS NA FICHA TÉCNICA
-                    db.query("SELECT id, marca, modelo, km FROM veiculos ORDER BY id DESC", (errVeic, veiculosRows) => {
+                    // BUSCA VEÍCULOS (COM FOTO E KM ATUAL NA FICHA TÉCNICA)
+                    db.query("SELECT id, marca, modelo, km, foto FROM veiculos ORDER BY id DESC", (errVeic, veiculosRows) => {
                         const veiculosCadastrados = veiculosRows && !errVeic ? veiculosRows : [];
 
                         res.send(
@@ -175,7 +176,8 @@ router.get("/checklist-motoristas", (req, res) => {
                                 { page: currentPage, totalPages, total, data_inicio, data_fim },
                                 filtrosData,
                                 motoristasCadastrados,
-                                veiculosCadastrados
+                                veiculosCadastrados,
+                                usuariosCadastrados
                             )
                         );
                     });

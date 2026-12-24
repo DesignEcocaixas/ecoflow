@@ -486,7 +486,155 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
 
       body { display: flex; height: 100vh; margin: 0; background-color: #1f1f1f; color: #ffffff; font-family: 'Segoe UI', sans-serif; }
       .sidebar { width: 240px; background-color: #1f1f1f; border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; }
-      .content { flex: 1; padding: 24px; overflow-y: auto; position: relative; background-color: #1f1f1f; }
+      .content { flex: 1; padding: 0; overflow-y: auto; position: relative; background-color: #1f1f1f; }
+
+      /* =====================================================================
+         HERO PANORÂMICO COM ROLAGEM PARALLAX + DEGRADÊ PARA OS CONTAINERS
+      ===================================================================== */
+      .caderno-hero {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        min-height: 350px;
+        overflow: hidden;
+        padding: 22px 28px 64px 28px;
+        display: flex;
+        flex-direction: column;
+        background: linear-gradient(
+          180deg,
+          #0c3322 0%,
+          #122b20 35%,
+          #18221e 68%,
+          #1f1f1f 100%
+        );
+      }
+
+      .caderno-hero-bg {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        overflow: hidden;
+        pointer-events: none;
+        will-change: transform;
+      }
+
+      .caderno-hero-img {
+        width: 100%;
+        height: 108%;
+        object-fit: cover;
+        object-position: center 40%;
+        filter: brightness(0.9) contrast(1.04);
+        user-select: none;
+      }
+
+      /* Scrim de leitura + transição suave da foto para o fundo escuro */
+      .caderno-hero-scrim {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        pointer-events: none;
+        background:
+          linear-gradient(
+            90deg,
+            rgba(15, 21, 18, 0.88) 0%,
+            rgba(15, 21, 18, 0.52) 42%,
+            rgba(15, 21, 18, 0.14) 72%,
+            rgba(15, 21, 18, 0.42) 100%
+          ),
+          linear-gradient(
+            180deg,
+            rgba(12, 36, 25, 0.52) 0%,
+            rgba(15, 21, 18, 0.08) 42%,
+            rgba(31, 31, 31, 0.62) 82%,
+            #1f1f1f 100%
+          );
+      }
+
+      .caderno-hero-inner {
+        position: relative;
+        z-index: 3;
+        width: 100%;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        will-change: transform, opacity;
+      }
+
+      .hero-title {
+        font-size: clamp(1.75rem, 3vw, 2.5rem);
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        line-height: 1.1;
+        color: #ffffff;
+        text-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+      }
+
+      .hero-subtitle {
+        font-size: 0.82rem;
+        color: rgba(255, 255, 255, 0.78);
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+      }
+
+      .hero-meta-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .hero-pill {
+        display: inline-flex;
+        align-items: center;
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(15, 19, 17, 0.58);
+        color: #ffffff;
+        backdrop-filter: blur(6px);
+      }
+
+      .hero-pill-accent {
+        background: rgba(8, 192, 104, 0.18);
+        border-color: rgba(8, 192, 104, 0.45);
+        color: #7ef2b6;
+      }
+
+      /* Camada inferior que desliza por cima do Hero com degradê suave */
+      .caderno-body-sheet {
+        position: relative;
+        z-index: 10;
+        background-color: #1f1f1f;
+        margin-top: -26px;
+        padding-top: 14px;
+      }
+
+      .caderno-body-sheet::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 100%;
+        height: 82px;
+        background: linear-gradient(
+          180deg,
+          rgba(31, 31, 31, 0) 0%,
+          rgba(31, 31, 31, 0.32) 38%,
+          rgba(31, 31, 31, 0.78) 74%,
+          #1f1f1f 100%
+        );
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      .caderno-body-container {
+        position: relative;
+        z-index: 11;
+        padding: 0 24px 28px 24px;
+      }
       
       .bg-custom-dark { background-color: #2a2a2a !important; }
       .bg-custom-darker { background-color: #222222 !important; }
@@ -637,18 +785,52 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
 
       /* Botão de ajuda inline no cabeçalho */
       .btn-ajuda-inline {
-          background-color: transparent;
-          color: rgba(255,255,255,0.4);
-          border: none;
-          padding: 0 5px;
-          margin-left: 8px;
-          font-size: 1.1rem;
-          transition: color 0.2s ease, transform 0.2s ease;
+          background-color: rgba(15, 19, 17, 0.55);
+          color: rgba(255,255,255,0.78);
+          border: 1px solid rgba(255,255,255,0.16);
+          border-radius: 6px;
+          padding: 4px 10px;
+          font-size: 0.76rem;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          backdrop-filter: blur(6px);
+          transition: color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
       }
-      .btn-ajuda-inline:hover { color: #08c068; }
-      .btn-ajuda-inline:active { transform: scale(0.9); }
+      .btn-ajuda-inline:hover { color: #08c068; border-color: rgba(8, 192, 104, 0.55); }
+      .btn-ajuda-inline:active { transform: scale(0.96); }
 
-      @media (max-width: 767.98px) { body { flex-direction: column; } .sidebar { display: none; } .content { padding: 16px; } }
+      @media (max-width: 767.98px) {
+        body { flex-direction: column; }
+        .sidebar { display: none; }
+        .content { width: 100%; padding: 0; }
+        .caderno-hero {
+          position: relative;
+          top: auto;
+          min-height: 255px;
+          padding: 16px 16px 42px 16px;
+        }
+        .caderno-hero-img {
+          height: 100%;
+          object-position: center 35%;
+        }
+        .caderno-hero-scrim {
+          background:
+            linear-gradient(
+              180deg,
+              rgba(12, 34, 24, 0.62) 0%,
+              rgba(15, 21, 18, 0.32) 38%,
+              rgba(31, 31, 31, 0.85) 82%,
+              #1f1f1f 100%
+            );
+        }
+        .hero-title { font-size: 1.45rem; }
+        .hero-pill { font-size: 0.7rem; padding: 4px 9px; }
+        .caderno-body-sheet { margin-top: -14px; padding-top: 10px; }
+        .caderno-body-sheet::before { height: 48px; }
+        .caderno-body-container { padding: 0 14px 22px 14px; }
+      }
       .offcanvas { background-color: #1f1f1f !important; }
     </style>
   </head>
@@ -671,21 +853,60 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
     </div>
 
     <div class="content">
-      <div class="d-flex align-items-center justify-content-between mb-4">
-        <div class="d-flex align-items-center gap-3">
-            <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="tour-menu"><i class="fa-solid fa-bars text-white"></i></button>
-            <div>
-              <div class="d-flex align-items-center">
-                  <h5 class="mb-0 fw-bold text-white"><i class="fa-solid fa-book-open-reader text-muted me-2"></i>Caderno de Entregas</h5>
-                  <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
-                      <i class="fa-solid fa-circle-question"></i>
-                  </button>
-              </div>
-              <span class="text-muted d-none d-sm-block mt-1" style="font-size:0.7rem;">Crie e otimize rotas com inteligência geográfica</span>
-            </div>
+      <!-- HERO PANORÂMICO COM IMAGEM DO ENTREGADOR + PARALLAX -->
+      <section class="caderno-hero">
+        <div class="caderno-hero-bg">
+          <img src="/img/entregador.png"
+               alt="Logística e Entregas"
+               class="caderno-hero-img"
+               draggable="false"
+               onerror="this.style.display='none';" />
         </div>
-      </div>
+        <div class="caderno-hero-scrim"></div>
 
+        <div class="caderno-hero-inner">
+          <div class="d-flex align-items-center justify-content-between gap-2">
+            <div>
+              <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="tour-menu" style="background: rgba(0,0,0,0.4);">
+                <i class="fa-solid fa-bars text-white"></i>
+              </button>
+            </div>
+            <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
+              <i class="fa-solid fa-circle-question"></i> <span class="d-none d-sm-inline">Ajuda</span>
+            </button>
+          </div>
+
+          <div class="mt-auto pt-4 pt-md-5">
+            <h1 class="hero-title mb-1">Caderno de Entregas</h1>
+            <p class="hero-subtitle mb-0">Crie e otimize rotas com inteligência geográfica</p>
+
+            <div class="hero-meta-bar">
+              <span class="hero-pill hero-pill-accent">
+                <i class="fa-solid fa-route me-1"></i> ${paginacao.total || cadernos.length} rota(s) registrada(s)
+              </span>
+              <span class="hero-pill">
+                <i class="fa-solid fa-truck me-1 text-accent"></i> ${veiculos.length} veículo(s) na frota
+              </span>
+              <span class="hero-pill d-none d-sm-inline-flex">
+                <i class="fa-solid fa-map-pin me-1 text-accent"></i> ${clientesHistorico.length} cliente(s) mapeado(s)
+              </span>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <button type="button" id="tour-novo" class="btn btn-sm btn-success fw-bold text-dark px-3 py-2 shadow-sm" style="font-size: 0.8rem;" data-bs-toggle="modal" data-bs-target="#novoCadernoModal">
+                <i class="fa-solid fa-plus me-1"></i> Novo Caderno
+              </button>
+              <button type="button" id="tour-relatorio" class="btn btn-sm btn-outline-secondary text-white px-3 py-2" style="font-size: 0.8rem; background: rgba(15, 19, 17, 0.55); backdrop-filter: blur(6px);" data-bs-toggle="modal" data-bs-target="#modalRelatorioCadernos">
+                <i class="fa-solid fa-file-excel text-accent me-1"></i> Exportar Relatório
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CONTAINERS ABAIXO (DESLIZAM POR CIMA DO HERO COM DEGRADÊ SUAVE) -->
+      <div class="caderno-body-sheet">
+        <div class="caderno-body-container">
       <!-- GRÁFICO / TABELA: TOP 5 MODELOS DE CAIXAS -->
       <!-- PAINEL SUPERIOR: TOP 5 MODELOS (ESQUERDA) + ROTAS REGISTRADAS (DIREITA) -->
       <div class="row g-3 mb-3 align-items-stretch">
@@ -850,29 +1071,15 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                 </div>
               </form>
 
-              <div class="mt-3 pt-3 border-top border-custom" id="tour-whatsapp">
-                <div class="bg-custom-dark border border-custom rounded-2 py-2 px-3 d-flex align-items-center justify-content-between gap-2 shadow-sm">
-                  <label class="form-check-label text-white fw-bold mb-0 d-flex align-items-center" for="switchWhatsappClientes" style="font-size: 0.74rem; cursor: pointer;">
-                    <i class="fa-brands fa-whatsapp text-success me-2 fs-6"></i> Avisos WhatsApp
-                  </label>
-                  <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
-                    <input class="form-check-input text-accent border-secondary m-0" type="checkbox" id="switchWhatsappClientes" style="cursor: pointer; width: 2.2em; height: 1.15em;" ${req && req.session && (req.session.whatsappAtivo === true || req.session.whatsappAtivo === 'true') ? 'checked' : ''} onchange="window.alternarStatusWhatsapp(this.checked)">
-                  </div>
-                </div>
               </div>
-            </div>
 
-            <div class="pt-3 border-top border-custom">
-              <div class="row g-2">
-                <div class="col-6">
-                  <button class="btn btn-sm btn-outline-success w-100 shadow-sm fw-bold text-nowrap" data-bs-toggle="modal" data-bs-target="#modalRelatorioCadernos" id="tour-relatorio">
-                    <i class="fa-solid fa-file-excel me-1"></i> Relatório
-                  </button>
-                </div>
-                <div class="col-6">
-                  <button class="btn btn-sm btn-success w-100 shadow-sm fw-bold text-nowrap" data-bs-toggle="modal" data-bs-target="#novoCadernoModal" id="tour-novo">
-                    <i class="fa-solid fa-plus me-1"></i> Novo Caderno
-                  </button>
+            <div class="pt-3 border-top border-custom" id="tour-whatsapp">
+              <div class="bg-custom-dark border border-custom rounded-2 py-2 px-3 d-flex align-items-center justify-content-between gap-2 shadow-sm">
+                <label class="form-check-label text-white fw-bold mb-0 d-flex align-items-center" for="switchWhatsappClientes" style="font-size: 0.74rem; cursor: pointer;">
+                  <i class="fa-brands fa-whatsapp text-success me-2 fs-6"></i> Avisos WhatsApp
+                </label>
+                <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                  <input class="form-check-input text-accent border-secondary m-0" type="checkbox" id="switchWhatsappClientes" style="cursor: pointer; width: 2.2em; height: 1.15em;" ${req && req.session && (req.session.whatsappAtivo === true || req.session.whatsappAtivo === 'true') ? 'checked' : ''} onchange="window.alternarStatusWhatsapp(this.checked)">
                 </div>
               </div>
             </div>
@@ -902,7 +1109,9 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
         }
       </div>
 
-      ${paginacaoHtml}
+     ${paginacaoHtml}
+        </div>
+      </div>
     </div>
 
     <!-- MODAL RELATORIO DE CADERNOS -->
@@ -1222,7 +1431,8 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
 
       function iniciarTour() {
           tourAtivo = true;
-          document.getElementById('btnAjudaTour').classList.add('text-accent');
+          const btnAjuda = document.getElementById('btnAjudaTour');
+          if (btnAjuda) btnAjuda.classList.add('text-accent');
           
           let backdrop = document.getElementById('tourBackdrop');
           if (!backdrop) {
@@ -1232,6 +1442,12 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
               document.body.appendChild(backdrop);
           }
           backdrop.style.display = 'block';
+
+          const contentEl = document.querySelector('.content');
+          if (contentEl) {
+              contentEl.scrollTop = 0;
+              initParallaxHero();
+          }
 
           mostrarPassoTour(0);
       }
@@ -1246,16 +1462,16 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
           document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
 
           const steps = [
-              { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Aceda aos outros módulos do sistema.', placement: 'bottom' },
-              { id: 'tour-top5-caixas', title: 'Top 5 Modelos de Caixas', content: 'Acompanhe os 5 modelos mais entregues com Tipo, Material e Quantidade conforme o período filtrado.', placement: 'bottom' },
-              { id: 'tour-filtro', title: 'Pesquisa por Data', content: 'Encontre cadernos de entrega criados num período específico.', placement: 'bottom' },
-              { id: 'tour-whatsapp', title: 'Automação de WhatsApp', content: 'Ative esta opção se desejar disparar mensagens automáticas para os clientes quando a rota iniciar.', placement: 'bottom' },
-              { id: 'tour-relatorio', title: 'Exportar para Excel', content: 'Faça o download de todas as rotas visíveis no formato Excel.', placement: 'bottom' },
-              { id: 'tour-novo', title: 'Novo Caderno', content: 'Crie uma nova rota, adicione entregas e deixe que o sistema organize e encontre a melhor rota para si.', placement: 'bottom' }
+              { id: 'tour-menu', title: 'Menu Lateral', content: 'Acesse os outros módulos do sistema.', placement: 'bottom' },
+              { id: 'tour-novo', title: 'Novo Caderno', content: 'Crie uma nova rota manualmente ou importando PDFs de pedido para o sistema organizar a melhor entrega.', placement: 'bottom' },
+              { id: 'tour-relatorio', title: 'Exportar Relatório', content: 'Gere planilhas em Excel com o detalhamento das rotas ou o ranking de modelos mais vendidos no período.', placement: 'bottom' },
+              { id: 'tour-top5-caixas', title: 'Top 5 Modelos de Caixas', content: 'Acompanhe os 5 modelos mais entregues com Tipo, Material e Quantidade por mês ou por ano.', placement: 'bottom' },
+              { id: 'tour-filtro', title: 'Pesquisa por Data', content: 'Encontre cadernos de entrega criados em um período específico.', placement: 'bottom' },
+              { id: 'tour-whatsapp', title: 'Automação de WhatsApp', content: 'Ative esta opção para disparar avisos automáticos aos clientes quando a rota for iniciada.', placement: 'top' }
           ];
 
           if (document.getElementById('tour-linha-caderno')) {
-              steps.push({ id: 'tour-linha-caderno', title: 'Visualizar Rota', content: 'Clique num caderno salvo para visualizar detalhes, imprimir ou iniciar a rota diretamente no Google Maps.', placement: 'top' });
+              steps.push({ id: 'tour-linha-caderno', title: 'Visualizar Rota', content: 'Clique em um caderno salvo para ver detalhes, imprimir o manifesto em PDF ou iniciar a rota no Google Maps.', placement: 'top' });
           }
 
           if (stepIndex >= steps.length) {
@@ -1272,8 +1488,21 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
           }
 
           el.classList.add('tour-highlight');
-          
-          if(step.id === 'tour-linha-caderno') {
+
+          const heroParent = el.closest('.caderno-hero');
+          const sheetParent = el.closest('.caderno-body-sheet');
+          const contentEl = document.querySelector('.content');
+
+          if (heroParent) {
+              heroParent.classList.add('tour-highlight-parent');
+              if (contentEl) {
+                  contentEl.scrollTop = 0;
+                  initParallaxHero();
+              }
+          }
+          if (sheetParent) sheetParent.classList.add('tour-highlight-parent');
+
+          if (step.id === 'tour-linha-caderno') {
               const cardParent = el.closest('tr');
               if (cardParent) cardParent.classList.add('tour-highlight-parent');
           }
@@ -1301,7 +1530,9 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
           
           popover.show();
           tourPopovers.push(popover);
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (!heroParent) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
       };
 
       window.encerrarTour = function() {
@@ -1819,6 +2050,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                   }
 
                   atualizarModaisDinamicos(doc);
+                  initParallaxHero();
 
                   window.history.pushState({}, '', url);
                   mostrarToast('sucesso', 'Busca Concluída!', titleMsg);
@@ -1858,6 +2090,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                   }
 
                   atualizarModaisDinamicos(doc);
+                  initParallaxHero();
                   window.history.pushState({}, '', url);
               } else {
                   mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
@@ -2183,6 +2416,7 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
                       }
 
                       atualizarModaisDinamicos(doc);
+                      initParallaxHero();
                       form.reset();
 
                       const dynamicContainers = form.querySelectorAll('.container-entregas-dinamico .entrega-item:not(:first-child)');
@@ -2497,13 +2731,60 @@ function cadernoEntregasView(req, cadernos = [], veiculos = [], clientesHistoric
           return true;
       }
 
+      function initParallaxHero() {
+        const contentEl = document.querySelector('.content');
+        if (!contentEl) return;
+
+        let ticking = false;
+        const aplicarParallax = () => {
+          ticking = false;
+          const hero = contentEl.querySelector('.caderno-hero');
+          const heroInner = contentEl.querySelector('.caderno-hero-inner');
+          const heroBg = contentEl.querySelector('.caderno-hero-bg');
+          if (!hero || !heroInner) return;
+
+          if (window.innerWidth < 768) {
+            heroInner.style.transform = '';
+            heroInner.style.opacity = '';
+            if (heroBg) heroBg.style.transform = '';
+            return;
+          }
+
+          const scrollTop = contentEl.scrollTop;
+          const heroHeight = hero.offsetHeight || 360;
+          const progress = Math.min(1, Math.max(0, scrollTop / heroHeight));
+
+          heroInner.style.transform =
+            'translate3d(0, ' + Math.round(-scrollTop * 0.22) + 'px, 0) scale(' + (1 - progress * 0.04).toFixed(4) + ')';
+          heroInner.style.opacity = Math.max(0.12, 1 - progress * 0.85).toFixed(3);
+
+          if (heroBg) {
+            heroBg.style.transform =
+              'translate3d(0, ' + Math.round(scrollTop * 0.14) + 'px, 0) scale(' + (1 + progress * 0.05).toFixed(4) + ')';
+          }
+        };
+
+        if (!contentEl.dataset.parallaxBound) {
+          contentEl.dataset.parallaxBound = '1';
+          contentEl.addEventListener('scroll', () => {
+            if (!ticking) {
+              ticking = true;
+              window.requestAnimationFrame(aplicarParallax);
+            }
+          }, { passive: true });
+          window.addEventListener('resize', aplicarParallax, { passive: true });
+        }
+
+        aplicarParallax();
+      }
+
       document.addEventListener('DOMContentLoaded', function () {
         const tooltipTriggerList = document.querySelectorAll('[data-bs-toggle="tooltip"]');
-
         tooltipTriggerList.forEach(function (tooltipTriggerEl) {
             new bootstrap.Tooltip(tooltipTriggerEl);
         });
-    });
+        initParallaxHero();
+      });
     </script>
     <script src="./script/checkLogin.js"></script>
   </body>

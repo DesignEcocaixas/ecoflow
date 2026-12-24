@@ -2,12 +2,13 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
-function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb = [], motoristasCadastrados = [], veiculosCadastrados = []) {
+function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb = [], motoristasCadastrados = [], veiculosCadastrados = [], usuariosCadastrados = []) {
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
   const veiculosFrotaLista = Array.isArray(veiculosCadastrados) ? veiculosCadastrados : [];
   const termosHTML = termosComponent(usuario);
   const page = paginacao.page || 1;
   const totalPages = paginacao.totalPages || 1;
+  const totalRegistros = paginacao.total != null ? paginacao.total : itens.length;
 
   // Parâmetros de Filtro
   const data_inicio = paginacao.data_inicio || "";
@@ -35,6 +36,52 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
     return Number.isFinite(num) ? num.toLocaleString("pt-BR") : "";
   };
 
+  const escapeAttr = (str) =>
+    String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+  // Mapa de fotos dos usuários (motoristas e quem registrou)
+  const mapaFotosUsuarios = new Map();
+  [
+    ...(Array.isArray(usuariosCadastrados) ? usuariosCadastrados : []),
+    ...(Array.isArray(motoristasCadastrados) ? motoristasCadastrados : []),
+    user
+  ].forEach((u) => {
+    if (u && u.nome && u.foto) {
+      const chave = String(u.nome).trim().toLowerCase();
+      if (!mapaFotosUsuarios.has(chave)) {
+        mapaFotosUsuarios.set(chave, u.foto);
+      }
+    }
+  });
+
+  const getFotoUsuario = (nome) => {
+    const nomeLimpo = String(nome || "").trim();
+    const fallback = `https://ui-avatars.com/api/?name=${encodeURIComponent(nomeLimpo || "U")}&background=1f1f1f&color=08c068&bold=true`;
+    if (!nomeLimpo) return { src: fallback, fallback };
+    const fotoDb = mapaFotosUsuarios.get(nomeLimpo.toLowerCase());
+    if (!fotoDb) return { src: fallback, fallback };
+    const src = fotoDb.startsWith("http") || fotoDb.startsWith("/") ? fotoDb : `/uploads/${fotoDb}`;
+    return { src, fallback };
+  };
+
+  const getFotoVeiculo = (nomeVeiculo) => {
+    if (!nomeVeiculo) return null;
+    const alvo = String(nomeVeiculo).trim().toLowerCase();
+    const encontrados = veiculosFrotaLista.filter((v) => {
+      const modelo = String(v.modelo || "").trim().toLowerCase();
+      const completo = `${v.marca || ""} ${v.modelo || ""}`.trim().toLowerCase();
+      return modelo === alvo || completo === alvo || modelo.includes(alvo) || completo.includes(alvo);
+    });
+    const comFoto = encontrados.find((v) => v.foto);
+    if (!comFoto || !comFoto.foto) return null;
+    return comFoto.foto.startsWith("http") || comFoto.foto.startsWith("/") ? comFoto.foto : `/uploads/${comFoto.foto}`;
+  };
+
   // 1. GERAR AS LINHAS DA LISTA COMPACTA COM CORES DINÂMICAS POR VEÍCULO
   const linhasLista = itens.map((item, index) => {
     let badgeClass = "bg-custom-dark border-custom text-muted shadow-sm";
@@ -56,6 +103,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       iconClass = "text-danger";
     }
 
+    const fotoMotorista = getFotoUsuario(item.motorista);
+    const fotoRegistrador = getFotoUsuario(item.registrado_por);
+    const fotoVeiculo = getFotoVeiculo(item.veiculo);
     const tourRowId = index === 0 ? 'id="tour-linha-checklist"' : '';
 
     return `
@@ -68,15 +118,28 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         <i class="ph-bold ph-clock me-1"></i> ${fmtDataHora(item.criado_em)}
       </td>
       <td class="py-2 px-3">
-        <div class="d-flex align-items-center text-truncate" style="max-width: 240px;" title="${item.motorista || "Não informado"}">
-          <i class="ph-fill ph-identification-card text-accent me-2 flex-shrink-0"></i>
+        <div class="d-flex align-items-center gap-2 text-truncate" style="max-width: 240px;" title="${escapeAttr(item.motorista || "Não informado")}">
+          <img src="${escapeAttr(fotoMotorista.src)}"
+               onerror="this.onerror=null; this.src='${fotoMotorista.fallback}';"
+               alt="${escapeAttr(item.motorista || "Motorista")}"
+               class="rounded-circle border border-custom flex-shrink-0 bg-custom-dark"
+               style="width: 28px; height: 28px; object-fit: cover;">
           <strong class="text-white text-truncate">${item.motorista || "Não informado"}</strong>
         </div>
       </td>
       <td class="py-2 px-3 text-nowrap">
-        <span class="badge ${badgeClass}" style="font-size: 0.7rem;">
-          <i class="ph-fill ${iconName} ${iconClass} me-1"></i> ${item.veiculo || "-"}
-        </span>
+        <div class="d-inline-flex align-items-center gap-2">
+          ${fotoVeiculo ? `
+            <img src="${escapeAttr(fotoVeiculo)}"
+                 onerror="this.style.display='none';"
+                 alt="${escapeAttr(item.veiculo || "Veículo")}"
+                 class="flex-shrink-0"
+                 style="width: 46px; height: 28px; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));">
+          ` : ""}
+          <span class="badge ${badgeClass}" style="font-size: 0.7rem;">
+            <i class="ph-fill ${iconName} ${iconClass} me-1"></i> ${item.veiculo || "-"}
+          </span>
+        </div>
       </td>
       <td class="py-2 px-3 text-nowrap d-none d-sm-table-cell">
         ${item.quilometragem != null && item.quilometragem !== ""
@@ -84,9 +147,16 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           : `<span class="text-muted">-</span>`}
       </td>
       <td class="text-muted py-2 px-3 d-none d-md-table-cell">
-        <div class="text-truncate" style="max-width: 200px;" title="${item.registrado_por || "-"}">
-          <i class="ph-bold ph-user-circle me-1 opacity-75"></i> ${item.registrado_por || "-"}
+        ${item.registrado_por ? `
+        <div class="d-flex align-items-center gap-2 text-truncate" style="max-width: 220px;" title="${escapeAttr(item.registrado_por)}">
+          <img src="${escapeAttr(fotoRegistrador.src)}"
+               onerror="this.onerror=null; this.src='${fotoRegistrador.fallback}';"
+               alt="${escapeAttr(item.registrado_por)}"
+               class="rounded-circle border border-custom flex-shrink-0 bg-custom-dark"
+               style="width: 26px; height: 26px; object-fit: cover;">
+          <span class="text-truncate">${item.registrado_por}</span>
         </div>
+        ` : `<span>-</span>`}
       </td>
       <td class="text-end py-2 px-3 text-nowrap" onclick="event.stopPropagation();">
         <div class="btn-group">
@@ -120,8 +190,8 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
   const modais = itens.map(item => `
     <div class="modal fade" id="editarModal${item.id}" tabindex="-1" data-bs-backdrop="static">
       <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
-        <form method="POST" action="/checklist-motoristas/editar/${item.id}" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="prepararSubmissaoSimples(event, this, 'Checklist Atualizado!')">
-          <div class="modal-header bg-custom-darker border-custom">
+        <form method="POST" action="/checklist-motoristas/editar/${item.id}" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg" onsubmit="prepararSubmissaoSimples(event, this, 'Checklist Atualizado!')">
+          <div class="modal-header">
             <h6 class="modal-title fw-bold text-white" style="font-size: 0.85rem;"><i class="ph-fill ph-pencil-simple me-2 text-warning"></i> Editar Checklist</h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
@@ -158,9 +228,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   </select>
                 </div>
                 <div class="col-12 col-md-6">
-                  <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Quilometragem (KM)</label>
+                  <label class="form-label text-muted mb-1" style="font-size:0.75rem;">KM do Painel</label>
                   <div class="input-group input-group-sm shadow-sm">
-                    <input type="text" name="quilometragem" id="editInputKm${item.id}" inputmode="numeric" class="form-control form-control-sm mask-km" data-veiculo-original="${item.veiculo || ""}" data-km-original="${item.quilometragem != null ? item.quilometragem : ""}" oninput="maskKM(this); validarKmEdicao(${item.id});" value="${fmtKM(item.quilometragem)}" placeholder="Ex: 45.200" required>
+                    <input type="text" name="quilometragem" id="editInputKm${item.id}" inputmode="numeric" class="form-control form-control-sm mask-km" data-veiculo-original="${item.veiculo || ""}" data-km-original="${item.quilometragem != null ? item.quilometragem : ""}" oninput="maskKM(this); validarKmEdicao(${item.id});" value="${fmtKM(item.quilometragem)}" placeholder="KM exibido no painel" required>
                     <span class="input-group-text bg-custom-dark border-custom text-muted border-start-0">km</span>
                   </div>
                   <div id="editKmErro${item.id}" class="text-danger fw-semibold mt-1 d-none" style="font-size: 0.68rem;"></div>
@@ -200,7 +270,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
               </div>
             </div>
           </div>
-          <div class="modal-footer border-top border-custom bg-custom-darker">
+          <div class="modal-footer">
             <button type="button" class="btn btn-sm btn-outline-secondary text-white" data-bs-dismiss="modal">Cancelar</button>
             <button type="submit" class="btn btn-sm btn-primary fw-bold text-dark shadow-sm"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar Alterações</button>
           </div>
@@ -210,14 +280,14 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
     <div class="modal fade" id="excluirModal${item.id}" tabindex="-1" data-bs-backdrop="static">
       <div class="modal-dialog modal-sm modal-dialog-centered">
-        <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
+        <div class="modal-content erp-modal shadow-lg">
           <form method="POST" action="/checklist-motoristas/excluir/${item.id}" onsubmit="prepararSubmissaoSimples(event, this, 'Checklist Excluído!')">
-            <div class="modal-body text-center p-4 position-relative" id="excluirModalBody${item.id}">
+            <div class="modal-body text-center p-4 position-relative bg-custom-darker" id="excluirModalBody${item.id}">
               <i class="ph-fill ph-warning-circle text-danger mb-3" style="font-size: 3rem;"></i>
               <h6 class="mb-2 fw-bold text-white">Excluir Checklist?</h6>
               <p class="text-muted mb-0" style="font-size:0.8rem;">Deseja excluir o checklist do motorista <b>${item.motorista}</b>?</p>
             </div>
-            <div class="modal-footer justify-content-center bg-custom-darker border-0 d-flex flex-nowrap">
+            <div class="modal-footer justify-content-center border-0 d-flex flex-nowrap gap-2">
               <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
               <button type="submit" class="btn btn-sm btn-danger w-100 fw-bold shadow-sm">Sim, Excluir</button>
             </div>
@@ -256,7 +326,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
   const paginacaoHtml = totalPages > 1 ? `
     <nav aria-label="Paginação" class="mt-4">
-      <ul class="pagination pagination-sm justify-content-center mb-4">
+      <ul class="pagination pagination-sm justify-content-center mb-3">
         <li class="page-item ${page <= 1 ? "disabled" : ""}">
           <a class="page-link" href="/checklist-motoristas?page=${page - 1}${qParam}" onclick="navegarPagina(event, this.href)">&laquo;</a>
         </li>
@@ -290,30 +360,179 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
       body { display: flex; height: 100vh; margin: 0; background-color: #1f1f1f; color: #ffffff; font-family: 'Segoe UI', sans-serif; }
       .sidebar { width: 240px; background-color: #1f1f1f; border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; }
-      .content { flex: 1; padding: 24px; overflow-y: auto; position: relative; background-color: #1f1f1f; }
+      .content { flex: 1; padding: 0; overflow-y: auto; position: relative; background-color: #1f1f1f; }
 
       /* Tema Escuro Customizado */
-      .bg-custom-dark { background-color: #2a2a2a !important; }
-      .bg-custom-darker { background-color: #222222 !important; }
+      .bg-custom-dark { background-color: #262626 !important; }
+      .bg-custom-darker { background-color: #202020 !important; }
       .border-custom { border-color: rgba(255,255,255,0.08) !important; border-width: 1px; }
       .text-accent { color: #08c068 !important; }
 
       /* Modificadores Bootstrap */
       .text-dark { color: #ffffff !important; }
-      .text-muted { color: rgba(255,255,255,0.5) !important; }
+      .text-muted { color: rgba(255,255,255,0.52) !important; }
 
       .btn-primary, .btn-success { background-color: #08c068; border-color: #08c068; color: #1f1f1f; }
       .btn-primary:hover, .btn-success:hover, .btn-primary:active, .btn-success:active { background-color: #06a055 !important; border-color: #06a055 !important; color: #ffffff !important; }
       .btn-outline-primary, .btn-outline-success { color: #08c068; border-color: #08c068; }
       .btn-outline-primary:hover, .btn-outline-success:hover { background-color: #08c068; color: #1f1f1f; border-color: #08c068; }
 
-      .btn-outline-secondary { color: rgba(255,255,255,0.6); border-color: rgba(255,255,255,0.2); }
-      .btn-outline-secondary:hover { background-color: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.3); }
+      .btn-outline-secondary { color: rgba(255,255,255,0.72); border-color: rgba(255,255,255,0.2); }
+      .btn-outline-secondary:hover { background-color: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.35); }
 
       /* Inputs e Selects */
-      .form-control, .form-select, .input-group-text { background-color: #222; border: 1px solid rgba(255,255,255,0.1); color: #fff; font-size: 0.8rem; }
-      .form-control:focus, .form-select:focus { background-color: #2a2a2a; border-color: #08c068; color: #fff; box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.25); }
-      .input-group-text { background-color: #2a2a2a; color: rgba(255,255,255,0.6); }
+      .form-control, .form-select, .input-group-text { background-color: #1c1c1c; border: 1px solid rgba(255,255,255,0.11); color: #fff; font-size: 0.8rem; }
+      .form-control:focus, .form-select:focus { background-color: #222222; border-color: #08c068; color: #fff; box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.22); }
+      .form-control::placeholder { color: rgba(255,255,255,0.38); }
+      .input-group-text { background-color: #242424; color: rgba(255,255,255,0.6); }
+
+      /* =====================================================================
+         HERO PANORÂMICO COM ROLAGEM PARALLAX + DEGRADÊ PARA OS CONTAINERS
+      ===================================================================== */
+      .checklist-hero {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        min-height: 335px;
+        overflow: hidden;
+        padding: 22px 28px 66px 28px;
+        display: flex;
+        flex-direction: column;
+        background: linear-gradient(
+          180deg,
+          #0c3322 0%,
+          #122b20 35%,
+          #18221e 68%,
+          #1f1f1f 100%
+        );
+      }
+
+      .checklist-hero-bg {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        overflow: hidden;
+        pointer-events: none;
+        will-change: transform;
+      }
+
+      .checklist-hero-img {
+        width: 100%;
+        height: 110%;
+        object-fit: cover;
+        object-position: center 44%;
+        filter: brightness(0.86) contrast(1.06);
+        user-select: none;
+      }
+
+      /* Scrim de leitura + transição suave da foto para o fundo escuro */
+      .checklist-hero-scrim {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        pointer-events: none;
+        background:
+          linear-gradient(
+            90deg,
+            rgba(13, 20, 17, 0.9) 0%,
+            rgba(13, 20, 17, 0.62) 42%,
+            rgba(13, 20, 17, 0.18) 74%,
+            rgba(13, 20, 17, 0.48) 100%
+          ),
+          linear-gradient(
+            180deg,
+            rgba(12, 36, 25, 0.45) 0%,
+            rgba(15, 21, 18, 0.1) 42%,
+            rgba(31, 31, 31, 0.65) 82%,
+            #1f1f1f 100%
+          );
+      }
+
+      .checklist-hero-inner {
+        position: relative;
+        z-index: 3;
+        width: 100%;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        will-change: transform, opacity;
+      }
+
+      .hero-title {
+        font-size: clamp(1.75rem, 3vw, 2.5rem);
+        font-weight: 800;
+        letter-spacing: -0.6px;
+        line-height: 1.1;
+        color: #ffffff;
+        text-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+      }
+
+      .hero-subtitle {
+        font-size: 0.82rem;
+        color: rgba(255, 255, 255, 0.78);
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+      }
+
+      .hero-meta-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .hero-pill {
+        display: inline-flex;
+        align-items: center;
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(15, 19, 17, 0.6);
+        color: #ffffff;
+        backdrop-filter: blur(6px);
+      }
+
+      .hero-pill-accent {
+        background: rgba(8, 192, 104, 0.18);
+        border-color: rgba(8, 192, 104, 0.45);
+        color: #7ef2b6;
+      }
+
+      /* Camada inferior que desliza por cima do Hero com degradê suave */
+      .checklist-body-sheet {
+        position: relative;
+        z-index: 10;
+        background-color: #1f1f1f;
+        margin-top: -26px;
+        padding-top: 14px;
+      }
+
+      .checklist-body-sheet::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 100%;
+        height: 84px;
+        background: linear-gradient(
+          180deg,
+          rgba(31, 31, 31, 0) 0%,
+          rgba(31, 31, 31, 0.34) 38%,
+          rgba(31, 31, 31, 0.8) 74%,
+          #1f1f1f 100%
+        );
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      .checklist-body-container {
+        position: relative;
+        z-index: 11;
+        padding: 0 24px 28px 24px;
+      }
 
       /* Tabela / Lista */
       .table {
@@ -325,7 +544,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           margin-bottom: 0;
       }
       .table thead th {
-          background-color: #222 !important;
+          background-color: #1d1d1d !important;
           color: rgba(255,255,255,0.6) !important;
           border-bottom: 1px solid rgba(255,255,255,0.1) !important;
           font-weight: 600;
@@ -344,10 +563,28 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.03);
       }
 
-      .erp-modal { border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background-color: #2a2a2a; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+      /* Modais (Padrão sólido sem degradê + bordas 8px) */
+      .erp-modal {
+          border-radius: 8px;
+          border: 1px solid rgba(255,255,255,0.1);
+          background-color: #262626;
+          color: #fff;
+          box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+          overflow: hidden;
+      }
+      .erp-modal .modal-header {
+          padding: 14px 20px;
+          border-bottom: 1px solid rgba(255,255,255,0.08);
+          background-color: #1f1f1f !important;
+      }
+      .erp-modal .modal-footer {
+          padding: 12px 20px;
+          border-top: 1px solid rgba(255,255,255,0.08);
+          background-color: #1f1f1f !important;
+      }
 
       /* Pagination */
-      .pagination .page-link { background-color: #222; border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.6); }
+      .pagination .page-link { background-color: #202020; border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.6); }
       .pagination .page-item.active .page-link { background-color: #08c068; border-color: #08c068; color: #1f1f1f !important; }
       .pagination .page-link:hover { background-color: #2a2a2a; color: #fff; }
       .pagination .page-item.disabled .page-link { background-color: #1f1f1f; color: rgba(255,255,255,0.3); border-color: rgba(255,255,255,0.05); }
@@ -361,25 +598,35 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       }
       .slide-img-container {
         width: 100%;
-        height: 180px;
-        background: #2a2a2a;
-        border-radius: 10px;
-        margin-bottom: 20px;
+        height: 175px;
+        background: #202020;
+        border-radius: 6px;
+        margin-bottom: 18px;
         overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: center;
-        border: 1px solid rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.06);
       }
-      .slide-img-container img { width: 100%; height: 100%; object-fit: contain; filter: brightness(0.9); }
-      .wizard-header { background: #222; border-bottom: 1px solid rgba(255,255,255,0.08); padding: 15px 20px; border-radius: 12px 12px 0 0; }
-      .wizard-progress { height: 6px; background-color: #1f1f1f; border-radius: 10px; overflow: hidden; margin-top: 10px; border: 1px solid rgba(255,255,255,0.05); }
+      .slide-img-container img { width: 100%; height: 100%; object-fit: contain; filter: brightness(0.92); }
+      .wizard-header { background: #1f1f1f; border-bottom: 1px solid rgba(255,255,255,0.08); padding: 14px 20px; }
+      .wizard-progress { height: 5px; background-color: #161616; border-radius: 10px; overflow: hidden; margin-top: 10px; border: 1px solid rgba(255,255,255,0.05); }
       .wizard-progress-bar { height: 100%; background-color: #08c068; width: 0%; transition: width 0.3s ease; }
+
+      .km-painel-box {
+        background-color: rgba(8, 192, 104, 0.08);
+        border: 1px solid rgba(8, 192, 104, 0.25);
+        border-radius: 6px;
+        padding: 7px 10px;
+        font-size: 0.71rem;
+        color: rgba(255, 255, 255, 0.78);
+        line-height: 1.35;
+      }
 
       /* ANIMAÇÕES GLOBAIS (TOASTS E MODAIS) */
       .toast { transform: translateX(120%); transition: transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.4s ease !important; }
       .toast.showing, .toast.show { transform: translateX(0); }
-      .modal.fade .modal-dialog { transform: scale(0.85) translateY(30px); transition: transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1) !important; }
+      .modal.fade .modal-dialog { transform: scale(0.92) translateY(20px); transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1) !important; }
       .modal.show .modal-dialog { transform: scale(1) translateY(0); }
 
       .toast-timer { height: 4px; background: #08c068; width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: left; }
@@ -429,7 +676,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       .local-spinner-overlay {
           position: absolute;
           top: 0; left: 0; right: 0; bottom: 0;
-          background-color: #222222;
+          background-color: #202020;
           z-index: 50;
           display: flex;
           align-items: center;
@@ -439,7 +686,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           animation: fadeInOverlay 0.15s forwards;
       }
       .modal-body > .local-spinner-overlay {
-          background-color: #2a2a2a;
+          background-color: #262626;
       }
       @keyframes fadeInOverlay { to { opacity: 1; } }
 
@@ -469,18 +716,52 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
       /* Botão de ajuda inline no cabeçalho */
       .btn-ajuda-inline {
-          background-color: transparent;
-          color: rgba(255,255,255,0.4);
-          border: none;
-          padding: 0 5px;
-          margin-left: 8px;
-          font-size: 1.1rem;
-          transition: color 0.2s ease, transform 0.2s ease;
+          background-color: rgba(15, 19, 17, 0.55);
+          color: rgba(255,255,255,0.78);
+          border: 1px solid rgba(255,255,255,0.16);
+          border-radius: 6px;
+          padding: 4px 10px;
+          font-size: 0.76rem;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          backdrop-filter: blur(6px);
+          transition: color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
       }
-      .btn-ajuda-inline:hover { color: #08c068; }
-      .btn-ajuda-inline:active { transform: scale(0.9); }
+      .btn-ajuda-inline:hover { color: #08c068; border-color: rgba(8, 192, 104, 0.55); }
+      .btn-ajuda-inline:active { transform: scale(0.96); }
 
-      @media (max-width: 767.98px) { body { flex-direction: column; } .sidebar { display: none; } .content { padding: 16px; } }
+      @media (max-width: 767.98px) {
+        body { flex-direction: column; }
+        .sidebar { display: none; }
+        .content { width: 100%; padding: 0; }
+        .checklist-hero {
+          position: relative;
+          top: auto;
+          min-height: 250px;
+          padding: 16px 16px 42px 16px;
+        }
+        .checklist-hero-img {
+          height: 100%;
+          object-position: center 40%;
+        }
+        .checklist-hero-scrim {
+          background:
+            linear-gradient(
+              180deg,
+              rgba(12, 34, 24, 0.58) 0%,
+              rgba(15, 21, 18, 0.36) 40%,
+              rgba(31, 31, 31, 0.86) 82%,
+              #1f1f1f 100%
+            );
+        }
+        .hero-title { font-size: 1.45rem; }
+        .hero-pill { font-size: 0.7rem; padding: 4px 9px; }
+        .checklist-body-sheet { margin-top: -14px; padding-top: 10px; }
+        .checklist-body-sheet::before { height: 48px; }
+        .checklist-body-container { padding: 0 14px 22px 14px; }
+      }
       .offcanvas { background-color: #1f1f1f !important; }
     </style>
   </head>
@@ -505,91 +786,119 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
     </div>
 
     <div class="content">
-      <div class="d-flex align-items-center justify-content-between mb-4">
-        <div class="d-flex align-items-center gap-3">
-            <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu"><i class="ph-bold ph-list text-white"></i></button>
-            <div>
-              <div class="d-flex align-items-center">
-                <h5 class="mb-0 fw-bold text-white"><i class="ph-fill ph-clipboard-text text-muted me-2"></i>Checklist Diário</h5>
-                <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
-                  <i class="ph-fill ph-question"></i>
-                </button>
-              </div>
-              <span class="text-muted d-none d-sm-block mt-1" style="font-size:0.7rem;">Controle e inspeção de frota</span>
-            </div>
+      <!-- HERO PANORÂMICO COM IMAGEM DA CABINE + ROLAGEM PARALLAX -->
+      <section class="checklist-hero">
+        <div class="checklist-hero-bg">
+          <img src="/img/fundo-checklist.jpg"
+               alt="Inspeção Diária da Frota"
+               class="checklist-hero-img"
+               draggable="false"
+               onerror="this.style.display='none';" />
         </div>
-      </div>
+        <div class="checklist-hero-scrim"></div>
 
-      <div class="bg-custom-darker p-3 rounded-3 shadow-sm border border-custom mb-4 position-relative" id="containerFiltros">
-        <div class="row g-3 align-items-end">
+        <div class="checklist-hero-inner">
+          <div class="d-flex align-items-center justify-content-between gap-2">
+            <div>
+              <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu" style="background: rgba(0,0,0,0.4);">
+                <i class="ph-bold ph-list text-white"></i>
+              </button>
+            </div>
+            <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
+              <i class="ph-fill ph-question"></i> <span class="d-none d-sm-inline">Ajuda</span>
+            </button>
+          </div>
 
-          <div class="col-12 col-lg-8" id="tour-filtros-data">
+          <div class="mt-auto pt-4 pt-md-5">
+            <h1 class="hero-title mb-1">Checklist Diário</h1>
+            <p class="hero-subtitle mb-0">Controle e inspeção preventiva da frota antes de sair para rota</p>
+
+            <div class="hero-meta-bar">
+              <span class="hero-pill hero-pill-accent">
+                <i class="ph-bold ph-clipboard-text me-1"></i> ${totalRegistros} checklist(s) registrado(s)
+              </span>
+              <span class="hero-pill">
+                <i class="ph-bold ph-truck me-1 text-accent"></i> ${veiculosFrotaLista.length} veículo(s) na frota
+              </span>
+              <span class="hero-pill d-none d-sm-inline-flex">
+                <i class="ph-bold ph-identification-card me-1 text-accent"></i> ${motoristasCadastrados.length} motorista(s)
+              </span>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mt-3">
+              <button id="tour-btn-novo" type="button" class="btn btn-sm btn-success fw-bold text-dark px-3 py-2 shadow-sm d-inline-flex align-items-center" style="font-size: 0.8rem;" data-bs-toggle="modal" data-bs-target="#novoChecklistModal">
+                <i class="ph-bold ph-plus me-1"></i> Novo Checklist
+              </button>
+              <button id="tour-btn-relatorio" type="button" class="btn btn-sm btn-outline-secondary text-white px-3 py-2 d-inline-flex align-items-center" style="font-size: 0.8rem; background: rgba(15, 19, 17, 0.58); backdrop-filter: blur(6px);" data-bs-toggle="modal" data-bs-target="#relatorioModal">
+                <i class="ph-bold ph-file-xls text-accent me-1"></i> Relatório Mensal
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CONTAINERS ABAIXO (DESLIZAM POR CIMA DO HERO COM DEGRADÊ SUAVE) -->
+      <div class="checklist-body-sheet">
+        <div class="checklist-body-container">
+
+          <div class="bg-custom-darker p-3 rounded shadow-sm border border-custom mb-3 position-relative" id="containerFiltros">
             <form id="formFiltro" method="GET" action="/checklist-motoristas" class="row g-2 align-items-end" onsubmit="prepararBuscaSimples(event, this, 'Filtros Aplicados!')">
-              <div class="col-12 col-sm-5">
+              <div class="col-12 col-sm-5 col-lg-4" id="tour-filtros-data">
                 <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Data Inicial (De:)</label>
                 <input type="date" name="data_inicio" class="form-control form-control-sm shadow-sm" value="${data_inicio}">
               </div>
-              <div class="col-12 col-sm-5">
+              <div class="col-12 col-sm-5 col-lg-4">
                 <label class="form-label text-muted mb-1" style="font-size:0.75rem;">Data Final (Até:)</label>
                 <input type="date" name="data_fim" class="form-control form-control-sm shadow-sm" value="${data_fim}">
               </div>
-              <div class="col-12 col-sm-2 d-flex gap-2 mt-2 mt-sm-0">
-                <button type="submit" class="btn btn-sm btn-primary flex-grow-1 shadow-sm px-2 fw-bold text-dark d-flex align-items-center justify-content-center gap-1">
+              <div class="col-12 col-sm-2 col-lg-4 d-flex gap-2 mt-2 mt-sm-0 justify-content-lg-end">
+                <button type="submit" class="btn btn-sm btn-primary flex-grow-1 flex-lg-grow-0 shadow-sm px-3 fw-bold text-dark d-flex align-items-center justify-content-center gap-1">
                   <i class="ph-bold ph-funnel"></i> <span>Buscar</span>
                 </button>
-                <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger px-2 shadow-sm" title="Limpar Filtros" onclick="limparFiltrosChecklist()">
+                <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger px-3 shadow-sm" title="Limpar Filtros" onclick="limparFiltrosChecklist()">
                   <i class="ph-bold ph-eraser"></i>
                 </button>
               </div>
             </form>
           </div>
 
-          <div class="col-12 col-lg-4 d-flex justify-content-lg-end gap-2">
-              <button id="tour-btn-novo" class="btn btn-sm btn-success shadow-sm flex-grow-1 flex-lg-grow-0 text-nowrap fw-bold text-dark d-flex align-items-center justify-content-center" data-bs-toggle="modal" data-bs-target="#novoChecklistModal">
-                <i class="ph-bold ph-plus me-1"></i> Novo Checklist
-              </button>
-              <button id="tour-btn-relatorio" class="btn btn-sm btn-outline-success shadow-sm flex-grow-1 flex-lg-grow-0 text-nowrap fw-bold d-flex align-items-center justify-content-center" data-bs-toggle="modal" data-bs-target="#relatorioModal">
-                <i class="ph-bold ph-file-xls me-1"></i> Relatório
-              </button>
+          <div class="table-responsive bg-custom-darker rounded shadow-sm border border-custom mb-3 position-relative" id="tabelaContainer" style="min-height: 180px;">
+            ${itens.length > 0 ? `
+              <table class="table table-sm align-middle mb-0" style="font-size: 0.8rem;">
+                <thead>
+                  <tr>
+                    <th class="py-2 px-3">Data / Hora</th>
+                    <th class="py-2 px-3">Motorista</th>
+                    <th class="py-2 px-3">Veículo</th>
+                    <th class="py-2 px-3 d-none d-sm-table-cell">KM</th>
+                    <th class="py-2 px-3 d-none d-md-table-cell">Registrado por</th>
+                    <th class="py-2 px-3 text-end">Ações</th>
+                  </tr>
+                </thead>
+                <tbody class="border-top-0">
+                  ${linhasLista}
+                </tbody>
+              </table>
+            ` : `
+              <div class="text-center text-muted py-5">
+                <i class="ph-fill ph-clipboard-text fs-1 opacity-25 mb-2 d-block"></i>
+                <span style="font-size:0.8rem;">Nenhum checklist encontrado.</span>
+              </div>
+            `}
           </div>
 
+          ${paginacaoHtml}
         </div>
       </div>
 
-      <div class="table-responsive bg-custom-darker rounded-3 shadow-sm border border-custom mb-4 position-relative" id="tabelaContainer" style="min-height: 180px;">
-        ${itens.length > 0 ? `
-          <table class="table table-sm align-middle mb-0" style="font-size: 0.8rem;">
-            <thead>
-              <tr>
-                <th class="py-2 px-3">Data / Hora</th>
-                <th class="py-2 px-3">Motorista</th>
-                <th class="py-2 px-3">Veículo</th>
-                <th class="py-2 px-3 d-none d-sm-table-cell">KM</th>
-                <th class="py-2 px-3 d-none d-md-table-cell">Registrado por</th>
-                <th class="py-2 px-3 text-end">Ações</th>
-              </tr>
-            </thead>
-            <tbody class="border-top-0">
-              ${linhasLista}
-            </tbody>
-          </table>
-        ` : `
-          <div class="text-center text-muted py-5">
-            <i class="ph-fill ph-clipboard-text fs-1 opacity-25 mb-2 d-block"></i>
-            <span style="font-size:0.8rem;">Nenhum checklist encontrado.</span>
-          </div>
-        `}
-      </div>
-
-      ${paginacaoHtml}
       <script type="application/json" id="veiculosFrotaData">${JSON.stringify(veiculosFrotaLista).replace(/</g, "\\u003c")}</script>
     </div>
 
     <div class="modal fade" id="novoChecklistModal" tabindex="-1" data-bs-backdrop="static">
       <div class="modal-dialog modal-dialog-centered">
-        <form id="wizardForm" method="POST" action="/checklist-motoristas/novo" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="event.preventDefault();">
+        <form id="wizardForm" method="POST" action="/checklist-motoristas/novo" enctype="multipart/form-data" class="modal-content erp-modal shadow-lg" onsubmit="event.preventDefault();">
 
-          <div class="wizard-header bg-custom-darker border-custom">
+          <div class="wizard-header">
             <div class="d-flex justify-content-between align-items-center">
               <h6 class="fw-bold mb-0 text-white" id="stepTitle" style="font-size: 0.85rem;">Passo 1</h6>
               <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" onclick="resetWizard()"></button>
@@ -602,7 +911,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           <div class="modal-body p-4 bg-custom-dark position-relative" id="wizardModalBody" style="min-height: 480px;">
 
             <div class="wizard-step active" data-title="Identificação">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                 <img src="/img/motorista.png" onerror="this.src='./img/motorista.png'" alt="Identificação">
               </div>
               <div class="mb-3">
@@ -624,16 +933,17 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   </select>
                 </div>
                 <div class="col-6">
-                  <label class="form-label text-muted mb-1 fw-bold" style="font-size:0.75rem;">Quilometragem Atual</label>
+                  <label class="form-label text-white mb-1 fw-bold" style="font-size:0.75rem;">KM Atual do Painel</label>
                   <div class="input-group input-group-sm shadow-sm">
-                    <input type="text" name="quilometragem" id="wizardInputKm" inputmode="numeric" class="form-control form-control-sm mask-km" oninput="maskKM(this); validarKmWizard();" placeholder="Ex: 45.200" required>
+                    <input type="text" name="quilometragem" id="wizardInputKm" inputmode="numeric" class="form-control form-control-sm mask-km" oninput="maskKM(this); validarKmWizard();" placeholder="Olhe o painel" autocomplete="off" required>
                     <span class="input-group-text bg-custom-darker border-custom text-muted border-start-0">km</span>
                   </div>
                 </div>
                 <div class="col-12">
-                  <div id="wizardKmHint" class="text-muted" style="font-size: 0.7rem;">
-                    <i class="ph-bold ph-info me-1"></i>Selecione o veículo para verificar o KM da ficha técnica.
+                  <div id="wizardKmHint" class="km-painel-box">
+                    <i class="ph-bold ph-gauge text-accent me-1"></i>Olhe o <strong>painel do veículo</strong> e digite a quilometragem atual.
                   </div>
+                  <div id="wizardKmAviso" class="text-warning fw-semibold d-none mt-1" style="font-size: 0.71rem;"></div>
                   <div id="wizardKmErro" class="text-danger fw-semibold d-none mt-1" style="font-size: 0.72rem;"></div>
                 </div>
               </div>
@@ -649,7 +959,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Nível de Óleo e Água">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                 <img src="./img/oleo-e-agua.png" onerror="this.src='./img/oleo-e-agua.png'" alt="Motor">
               </div>
               <div class="mb-3">
@@ -673,7 +983,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Fluidos Complementares">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                 <img src="./img/freio.png" onerror="this.src='./img/freio.png'" alt="Fluidos">
               </div>
               <div class="mb-3">
@@ -697,7 +1007,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Pneus">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                 <img src="./img/pneus.png" onerror="this.src='./img/pneus.png'" alt="Pneus">
               </div>
               <div class="mb-3">
@@ -721,7 +1031,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Sinalização e Mecânica">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                 <img src="/img/luzes-e-ruidos.png" onerror="this.src='./img/luzes-e-ruidos.png'" alt="Luzes e Motor">
               </div>
               <div class="mb-3">
@@ -747,7 +1057,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Interior e Autonomia">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                 <img src="/img/limpeza-e-combustivel.png" onerror="this.src='./img/limpeza-e-combustivel.png'" alt="Interior">
               </div>
               <div class="mb-3">
@@ -772,7 +1082,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Ferramentas e Acessórios">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm d-flex align-items-center justify-content-center">
+              <div class="slide-img-container shadow-sm d-flex align-items-center justify-content-center">
                 <i class="ph-fill ph-toolbox text-muted opacity-25" style="font-size: 4.5rem;"></i>
               </div>
               <div class="mb-3">
@@ -798,7 +1108,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
             </div>
 
             <div class="wizard-step" data-title="Finalização">
-              <div class="slide-img-container bg-custom-darker border-custom shadow-sm">
+              <div class="slide-img-container shadow-sm">
                  <img src="/img/observacoes.png" onerror="this.src='./img/observacoes.png'" alt="Foto">
               </div>
               <div class="mb-3">
@@ -813,7 +1123,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
           </div>
 
-          <div class="modal-footer bg-custom-darker border-custom d-flex justify-content-between p-3 rounded-bottom-3">
+          <div class="modal-footer d-flex justify-content-between">
             <button type="button" class="btn btn-sm btn-outline-secondary text-white px-3 py-1" id="prevBtn" onclick="nextPrev(-1)" style="display:none;">
               <i class="ph-bold ph-caret-left me-1"></i> Voltar
             </button>
@@ -827,9 +1137,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
     <div class="modal fade" id="relatorioModal" tabindex="-1">
       <div class="modal-dialog modal-dialog-centered modal-sm">
-        <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
+        <div class="modal-content erp-modal shadow-lg">
           <form method="GET" action="/checklist-motoristas/relatorio" target="_blank" onsubmit="iniciarDownloadRelatorio(this)">
-            <div class="modal-header bg-custom-darker border-custom pb-3">
+            <div class="modal-header">
               <h6 class="modal-title fw-bold text-white"><i class="ph-bold ph-file-xls text-accent me-2"></i> Relatório Mensal</h6>
               <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
@@ -859,9 +1169,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                 </div>
               </div>
             </div>
-            <div class="modal-footer bg-custom-darker border-custom d-flex justify-content-between">
+            <div class="modal-footer d-flex flex-nowrap gap-2">
               <button type="button" class="btn btn-sm btn-outline-secondary text-white w-100" data-bs-dismiss="modal">Cancelar</button>
-              <button type="submit" class="btn btn-sm btn-success w-100 mt-2 m-0 fw-bold shadow-sm text-dark"><i class="ph-bold ph-download-simple me-1"></i> Gerar Excel</button>
+              <button type="submit" class="btn btn-sm btn-success w-100 fw-bold shadow-sm text-dark"><i class="ph-bold ph-download-simple me-1"></i> Gerar Excel</button>
             </div>
           </form>
         </div>
@@ -904,6 +1214,56 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
       // =======================================================================
+      // ROLAGEM PARALLAX DO HERO
+      // =======================================================================
+      function initParallaxHero() {
+        const contentEl = document.querySelector('.content');
+        if (!contentEl) return;
+
+        let ticking = false;
+        const aplicarParallax = () => {
+          ticking = false;
+          const hero = contentEl.querySelector('.checklist-hero');
+          const heroInner = contentEl.querySelector('.checklist-hero-inner');
+          const heroBg = contentEl.querySelector('.checklist-hero-bg');
+          if (!hero || !heroInner) return;
+
+          if (window.innerWidth < 768) {
+            heroInner.style.transform = '';
+            heroInner.style.opacity = '';
+            if (heroBg) heroBg.style.transform = '';
+            return;
+          }
+
+          const scrollTop = contentEl.scrollTop;
+          const heroHeight = hero.offsetHeight || 340;
+          const progress = Math.min(1, Math.max(0, scrollTop / heroHeight));
+
+          heroInner.style.transform =
+            'translate3d(0, ' + Math.round(-scrollTop * 0.22) + 'px, 0) scale(' + (1 - progress * 0.04).toFixed(4) + ')';
+          heroInner.style.opacity = Math.max(0.12, 1 - progress * 0.85).toFixed(3);
+
+          if (heroBg) {
+            heroBg.style.transform =
+              'translate3d(0, ' + Math.round(scrollTop * 0.14) + 'px, 0) scale(' + (1 + progress * 0.05).toFixed(4) + ')';
+          }
+        };
+
+        if (!contentEl.dataset.parallaxBound) {
+          contentEl.dataset.parallaxBound = '1';
+          contentEl.addEventListener('scroll', () => {
+            if (!ticking) {
+              ticking = true;
+              window.requestAnimationFrame(aplicarParallax);
+            }
+          }, { passive: true });
+          window.addEventListener('resize', aplicarParallax, { passive: true });
+        }
+
+        aplicarParallax();
+      }
+
+      // =======================================================================
       // TOUR DE BOOTSTRAP POPOVERS (ONBOARDING)
       // =======================================================================
       let tourPopovers = [];
@@ -931,6 +1291,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           }
           backdrop.style.display = 'block';
 
+          const contentEl = document.querySelector('.content');
+          if (contentEl) {
+              contentEl.scrollTop = 0;
+              initParallaxHero();
+          }
+
           mostrarPassoTour(0);
       }
 
@@ -945,9 +1311,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
           const steps = [
               { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Acesse os outros módulos de gestão do Ecoflow por aqui.', placement: 'bottom' },
-              { id: 'tour-filtros-data', title: 'Filtro por Período', content: 'Filtre os checklists registrados informando uma data inicial e final, ou limpe os campos com a borracha.', placement: 'bottom' },
-              { id: 'tour-btn-novo', title: 'Novo Checklist', content: 'Inicie uma nova inspeção diária de veículo passo a passo, com fotos e observações.', placement: 'bottom' },
-              { id: 'tour-btn-relatorio', title: 'Relatório Mensal', content: 'Exporte uma planilha Excel consolidada filtrando por motorista, ano e mês.', placement: 'bottom' }
+              { id: 'tour-btn-novo', title: 'Novo Checklist', content: 'Inicie uma nova inspeção diária de veículo passo a passo, informando o KM real do painel, itens e foto.', placement: 'bottom' },
+              { id: 'tour-btn-relatorio', title: 'Relatório Mensal', content: 'Exporte uma planilha Excel consolidada filtrando por motorista, ano e mês.', placement: 'bottom' },
+              { id: 'tour-filtros-data', title: 'Filtro por Período', content: 'Filtre os checklists registrados informando uma data inicial e final, ou limpe os campos com a borracha.', placement: 'bottom' }
           ];
 
           if (document.getElementById('tour-linha-checklist')) {
@@ -974,7 +1340,19 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
           el.classList.add('tour-highlight');
 
+          const heroParent = el.closest('.checklist-hero');
+          const sheetParent = el.closest('.checklist-body-sheet');
           const parentContainer = el.closest('#containerFiltros, #tabelaContainer');
+          const contentEl = document.querySelector('.content');
+
+          if (heroParent) {
+              heroParent.classList.add('tour-highlight-parent');
+              if (contentEl) {
+                  contentEl.scrollTop = 0;
+                  initParallaxHero();
+              }
+          }
+          if (sheetParent) sheetParent.classList.add('tour-highlight-parent');
           if (parentContainer) parentContainer.classList.add('tour-highlight-parent');
 
           const isLast = stepIndex === steps.length - 1;
@@ -1000,7 +1378,9 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
 
           popover.show();
           tourPopovers.push(popover);
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (!heroParent) {
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
       };
 
       window.encerrarTour = function() {
@@ -1021,7 +1401,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       // ==========================================
       // LÓGICA CASCATA DO FILTRO (MOTORISTA -> ANO -> MÊS)
       // ==========================================
-      const filtrosData = ${JSON.stringify(filtrosData)};
+      const filtrosData = ${JSON.stringify(filtrosData).replace(/</g, "\\u003c")};
       const nomesMesesJs = [
         "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
         "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
@@ -1197,6 +1577,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   }
 
                   atualizarModaisDinamicos(doc);
+                  initParallaxHero();
 
                   window.history.pushState({}, '', url);
                   window.mostrarToast('sucesso', 'Busca Concluída!', titleMsg);
@@ -1236,6 +1617,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   }
 
                   atualizarModaisDinamicos(doc);
+                  initParallaxHero();
 
                   window.history.pushState({}, '', url);
               } else {
@@ -1249,7 +1631,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       };
 
       function atualizarModaisDinamicos(doc) {
-          const staticModals = ['novoChecklistModal', 'relatorioModal', 'sidebarMenu'];
+          const staticModals = ['novoChecklistModal', 'relatorioModal', 'sidebarMenu', 'modalFotoPerfil', 'modalMeuPerfil', 'modalTermos'];
           document.querySelectorAll('.modal').forEach(m => {
               if (!staticModals.includes(m.id)) m.remove();
           });
@@ -1331,6 +1713,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
                   }
 
                   atualizarModaisDinamicos(doc);
+                  initParallaxHero();
 
                   form.reset();
                   if (form.id === 'wizardForm') {
@@ -1396,14 +1779,13 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           const inputKm = document.getElementById('wizardInputKm');
           if (!sel || !hint) return;
 
-          const kmFicha = buscarKmFichaTecnica(sel.value);
-          if (kmFicha !== null) {
-              hint.innerHTML = \`<i class="ph-bold ph-shield-check text-accent me-1"></i>KM na ficha técnica: <strong class="text-white">\${kmFicha.toLocaleString('pt-BR')} km</strong> (não pode ser menor)\`;
-              if (inputKm) inputKm.placeholder = kmFicha.toLocaleString('pt-BR');
-          } else if (sel.value) {
-              hint.innerHTML = '<i class="ph-bold ph-info me-1"></i>Informe a quilometragem atual exibida no painel do veículo.';
+          if (sel.value) {
+              const nomeExibicao = sel.options[sel.selectedIndex]?.text || sel.value;
+              hint.innerHTML = \`<i class="ph-bold ph-eye text-accent me-1"></i>Olhe no painel do veículo <strong class="text-white">\${nomeExibicao}</strong> e informe a quilometragem atual.\`;
+              if (inputKm) inputKm.placeholder = 'KM do painel';
           } else {
-              hint.innerHTML = '<i class="ph-bold ph-info me-1"></i>Selecione o veículo para verificar o KM da ficha técnica.';
+              hint.innerHTML = '<i class="ph-bold ph-gauge text-accent me-1"></i>Olhe o <strong>painel do veículo</strong> e digite a quilometragem atual.';
+              if (inputKm) inputKm.placeholder = 'Olhe o painel';
           }
           window.validarKmWizard();
       };
@@ -1411,14 +1793,20 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
       window.validarKmWizard = function() {
           const sel = document.getElementById('wizardSelectVeiculo');
           const inputKm = document.getElementById('wizardInputKm');
+          const avisoEl = document.getElementById('wizardKmAviso');
           const erroEl = document.getElementById('wizardKmErro');
           if (!sel || !inputKm) return true;
 
           const kmFicha = buscarKmFichaTecnica(sel.value);
           const kmDigitado = parseKmFront(inputKm.value);
 
+          if (avisoEl) {
+              avisoEl.innerHTML = '';
+              avisoEl.classList.add('d-none');
+          }
+
           if (kmFicha !== null && kmDigitado !== null && kmDigitado < kmFicha) {
-              const msg = \`O KM não pode ser menor que \${kmFicha.toLocaleString('pt-BR')} km (registrado na ficha técnica).\`;
+              const msg = \`KM abaixo do último registro salvo (\${kmFicha.toLocaleString('pt-BR')} km). Confira o painel do veículo e informe o valor atual.\`;
               inputKm.setCustomValidity(msg);
               inputKm.classList.add('border-danger');
               if (erroEl) {
@@ -1434,6 +1822,12 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
               erroEl.innerHTML = '';
               erroEl.classList.add('d-none');
           }
+
+          if (kmFicha !== null && kmDigitado !== null && kmDigitado === kmFicha && avisoEl) {
+              avisoEl.innerHTML = '<i class="ph-bold ph-warning me-1"></i>Esse KM está igual ao último checklist salvo. Confirme no painel se o veículo realmente não rodou.';
+              avisoEl.classList.remove('d-none');
+          }
+
           return true;
       };
 
@@ -1451,7 +1845,7 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
           const manteveHistorico = veicOrig === sel.value && kmOrig !== null && kmDigitado === kmOrig;
 
           if (kmFicha !== null && kmDigitado !== null && kmDigitado < kmFicha && !manteveHistorico) {
-              const msg = \`Não pode ser menor que \${kmFicha.toLocaleString('pt-BR')} km (ficha técnica).\`;
+              const msg = \`KM abaixo do último registro (\${kmFicha.toLocaleString('pt-BR')} km). Confira o painel do veículo.\`;
               inputKm.setCustomValidity(msg);
               inputKm.classList.add('border-danger');
               if (erroEl) {
@@ -1545,24 +1939,30 @@ function checklistMotoristasView(usuario, itens = [], paginacao = {}, filtrosDb 
         currentTab = 0;
         showTab(0);
         const inputKm = document.getElementById('wizardInputKm');
+        const avisoEl = document.getElementById('wizardKmAviso');
         const erroEl = document.getElementById('wizardKmErro');
         const hintEl = document.getElementById('wizardKmHint');
         if (inputKm) {
             inputKm.setCustomValidity('');
             inputKm.classList.remove('border-danger');
-            inputKm.placeholder = 'Ex: 45.200';
+            inputKm.placeholder = 'Olhe o painel';
+        }
+        if (avisoEl) {
+            avisoEl.innerHTML = '';
+            avisoEl.classList.add('d-none');
         }
         if (erroEl) {
             erroEl.innerHTML = '';
             erroEl.classList.add('d-none');
         }
         if (hintEl) {
-            hintEl.innerHTML = '<i class="ph-bold ph-info me-1"></i>Selecione o veículo para verificar o KM da ficha técnica.';
+            hintEl.innerHTML = '<i class="ph-bold ph-gauge text-accent me-1"></i>Olhe o <strong>painel do veículo</strong> e digite a quilometragem atual.';
         }
       };
 
       window.addEventListener('load', () => {
         window.resetWizard();
+        initParallaxHero();
         const modalEl = document.getElementById('novoChecklistModal');
         if(modalEl) {
            modalEl.addEventListener('hidden.bs.modal', function () {

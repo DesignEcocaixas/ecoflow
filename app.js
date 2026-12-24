@@ -1350,17 +1350,39 @@ app.get("/logs", async (req, res) => {
     }
 });
 
+// HELPER: LISTA CONSOLIDADA DE TODOS OS USUÁRIOS ONLINE NOS BOARDS KANBAN
+function listarOnlineTodosBoards() {
+    return Array.from(kanbanPresenca.values()).map(u => ({
+        nome: u.nome,
+        foto: u.foto || null,
+        espaco_id: u.espaco_id,
+        espaco_nome: cacheNomesEspacos.get(String(u.espaco_id)) || null,
+        online: true
+    }));
+}
+
+function emitirOnlineTodosBoards() {
+    io.to("kanban_workspaces_overview").emit("kanban:all_online_users", listarOnlineTodosBoards());
+}
+
 //WEB SOCKETS DO CRUD DO KANBAN E PRESENÇA
 io.on("connection", (socket) => {
     
     // ======== NOVO SISTEMA DE PRESENÇA NO WORKSPACE ========
+    socket.on("kanban:watch_all_workspaces", () => {
+        socket.join("kanban_workspaces_overview");
+        socket.emit("kanban:all_online_users", listarOnlineTodosBoards());
+    });
+
     socket.on("kanban:join_workspace", (dados) => {
         const { espaco_id, nome } = dados;
+        const fotoSessao = socket.request?.session?.user?.foto || null;
         socket.join(`workspace_${espaco_id}`);
-        kanbanPresenca.set(socket.id, { nome, espaco_id });
+        kanbanPresenca.set(socket.id, { nome, espaco_id, foto: fotoSessao });
 
         const usuariosNoEspaco = Array.from(kanbanPresenca.values()).filter(u => u.espaco_id == espaco_id);
         io.to(`workspace_${espaco_id}`).emit("kanban:online_users", usuariosNoEspaco);
+        emitirOnlineTodosBoards();
     });
 
     socket.on("disconnect", () => {
@@ -1370,6 +1392,7 @@ io.on("connection", (socket) => {
             
             const usuariosNoEspaco = Array.from(kanbanPresenca.values()).filter(u => u.espaco_id == user.espaco_id);
             io.to(`workspace_${user.espaco_id}`).emit("kanban:online_users", usuariosNoEspaco);
+            emitirOnlineTodosBoards();
         }
     });
     // =======================================================

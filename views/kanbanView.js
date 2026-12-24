@@ -319,7 +319,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           body { display: flex; height: 100vh; margin: 0; background-color: var(--bg-color); color: #e0e0e0; font-family: 'Segoe UI', sans-serif; overflow: hidden; transition: background-color 0.3s ease; }
           
           .sidebar { width: 240px; background-color: var(--surface-color); border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; transition: background-color 0.3s ease, border-color 0.3s ease; z-index: 1040; }
-          .content { flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; background-color: var(--bg-color); transition: background-color 0.3s ease; position: relative; }
+          .content { flex: 1; min-height: 0; padding: 12px 14px 6px 14px; overflow: hidden; display: flex; flex-direction: column; background-color: var(--bg-color); transition: background-color 0.3s ease; position: relative; }
           
           .bg-custom-dark { background-color: #2a2a2a !important; transition: background-color 0.3s ease; }
           .bg-custom-darker { background-color: #222222 !important; transition: background-color 0.3s ease; }
@@ -342,10 +342,84 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           .modal-footer-dark { background-color: #151515; border-top: 1px solid rgba(255,255,255,0.05); transition: background-color 0.3s ease, border-color 0.3s ease; }
 
           /* KANBAN BOARD & SNAPPING */
-          .kanban-wrapper { flex-grow: 1; overflow: hidden; position: relative; margin-top: 10px; z-index: 1; }
+          .kanban-wrapper { flex: 1 1 auto; min-height: 0; overflow: hidden; position: relative; margin-top: 10px; z-index: 1; }
+          /* Barra Superior do Kanban sem quebra/desalinhamento */
+          .kanban-top-bar {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 10px;
+              flex-wrap: nowrap;
+              width: 100%;
+          }
+          .kanban-top-left {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+              min-width: 0;
+              flex-shrink: 1;
+          }
+          .kanban-top-search {
+              flex: 1 1 220px;
+              max-width: 320px;
+              min-width: 165px;
+              position: relative;
+          }
+          .kanban-top-actions {
+              display: flex;
+              align-items: center;
+              justify-content: flex-end;
+              gap: 6px;
+              flex-wrap: nowrap;
+              flex-shrink: 0;
+          }
+          .kanban-top-actions .btn-sm {
+              height: 31px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+          }
+          #kanbanMonthPicker {
+              width: auto;
+              min-width: 162px;
+              height: 31px;
+              color-scheme: dark;
+              padding: 0 8px;
+              font-size: 0.75rem;
+              line-height: 29px;
+          }
+          #kanbanMonthPicker::-webkit-calendar-picker-indicator {
+              margin-left: 4px;
+              cursor: pointer;
+          }
+          .kanban-zoom-group .btn:disabled {
+              opacity: 0.35;
+              pointer-events: none;
+          }
+
+          @media (max-width: 1199.98px) {
+              .kanban-top-bar {
+                  flex-wrap: wrap;
+              }
+              .kanban-top-left {
+                  order: 1;
+                  flex: 1 1 auto;
+              }
+              .kanban-top-actions {
+                  order: 2;
+                  flex-wrap: wrap;
+              }
+              .kanban-top-search {
+                  order: 3;
+                  flex: 1 1 100%;
+                  max-width: 100%;
+              }
+          }
+
           .kanban-board { 
+              --kanban-zoom: 1;
               display: flex; gap: 0px; align-items: flex-start; height: 100%; 
-              overflow-x: auto; padding-bottom: 15px;
+              overflow-x: auto; padding-bottom: 6px;
               -webkit-overflow-scrolling: touch;
               cursor: grab;
               scrollbar-width: thin; scrollbar-color: rgba(8, 192, 104, 0.3) transparent;
@@ -354,27 +428,36 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           
           .kanban-column {
               background-color: #222;
-              border: none;
-              border-right: 1px solid rgba(255,255,255,0.1);
-              border-radius: 0px;
-              width: 305px;
-              min-width: 305px;
-              max-height: calc(100vh - 140px);
+              border: 1px solid rgba(255,255,255,0.08);
+              border-radius: 8px;
+              width: calc(305px * var(--kanban-zoom, 1));
+              min-width: calc(305px * var(--kanban-zoom, 1));
+              max-height: 100%;
               display: flex;
               flex-direction: column;
               box-shadow: none; 
-              transition: background-color 0.3s ease, border-color 0.3s ease;
+              transition: width 0.2s ease, min-width 0.2s ease, background-color 0.3s ease, border-color 0.3s ease;
               cursor: default;
-              margin-right: 4px;
+              margin-right: 8px;
           }
           .kanban-header {
-              padding: 8px 12px;
+              padding: calc(8px * var(--kanban-zoom, 1)) calc(12px * var(--kanban-zoom, 1));
               font-weight: 600;
               background-color: #1f1f1f;
               border-bottom: 1px solid rgba(255,255,255,0.05);
-              border-radius: 0px;
+              border-radius: 8px 8px 0 0;
               color: white;
-              transition: background-color 0.3s ease, border-top-color 0.3s ease;
+              transition: background-color 0.3s ease, border-top-color 0.3s ease, padding 0.2s ease;
+          }
+          .kanban-header .column-title-inline,
+          .kanban-header > div > span.fw-bold {
+              font-size: max(0.72rem, calc(0.9rem * var(--kanban-zoom, 1))) !important;
+          }
+          .kanban-board.kanban-zoom-compact .kanban-header .gap-2 {
+              gap: 4px !important;
+          }
+          .kanban-board.kanban-zoom-compact .kanban-header .btn {
+              padding: 0 2px !important;
           }
           
           .column-title-inline { transition: background 0.2s; border-radius: 4px; padding: 2px 4px; margin-left: -4px; outline: none; cursor: text; }
@@ -401,15 +484,29 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           .kanban-card {
               background-color: #2a2a2a;
               border: 1px solid rgba(255,255,255,0.08);
-              border-radius: 0px;
-              padding: 12px;
-              margin-bottom: 12px;
+              border-radius: 6px;
+              padding: calc(12px * var(--kanban-zoom, 1));
+              margin-bottom: calc(12px * var(--kanban-zoom, 1));
               cursor: pointer;
-              border-left: 5px solid var(--verde-ecoflow);
+              border-left: max(3px, calc(5px * var(--kanban-zoom, 1))) solid var(--verde-ecoflow);
               color: #fff;
-              transition: transform 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.2s ease, opacity 0.3s, border-left-color 0.3s ease, background-color 0.3s ease;
+              transition: transform 0.2s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.2s ease, opacity 0.3s, border-left-color 0.3s ease, background-color 0.3s ease, padding 0.2s ease;
               box-shadow: 0 2px 5px rgba(0,0,0,0.2);
               touch-action: manipulation;
+          }
+          .kanban-card .card-title-board {
+              font-size: max(0.68rem, calc(0.85rem * var(--kanban-zoom, 1))) !important;
+              line-height: 1.3;
+          }
+          .kanban-card .preview-html,
+          .kanban-card .preview-html * {
+              font-size: max(0.64rem, calc(0.8rem * var(--kanban-zoom, 1))) !important;
+          }
+          .kanban-card .anexo-cover {
+              height: calc(100px * var(--kanban-zoom, 1));
+          }
+          .kanban-card .badge {
+              font-size: max(0.56rem, calc(0.68rem * var(--kanban-zoom, 1))) !important;
           }
           .kanban-card:hover { box-shadow: 0 6px 12px rgba(0,0,0,0.3); background-color: #2d2d2d; }
           .kanban-card.sortable-ghost { opacity: 0.5; }
@@ -609,7 +706,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               .kanban-board { padding-bottom: 5px; gap: 0px; scroll-padding-left: 8px; }
               
               /* TABLET VIEW (421px até 768px) */
-              .kanban-column { min-width: 50vw !important; width: 50vw !important; max-width: 350px !important; margin-right: 12px !important; scroll-snap-align: center; }
+              .kanban-column { min-width: calc(50vw * var(--kanban-zoom, 1)) !important; width: calc(50vw * var(--kanban-zoom, 1)) !important; max-width: calc(350px * var(--kanban-zoom, 1)) !important; margin-right: 12px !important; scroll-snap-align: center; }
               
               .responsive-modal-row { flex-direction: column; height: auto !important; display: flex; }
               .responsive-modal-col { height: auto !important; overflow-y: visible !important; border-right: none !important; }
@@ -619,7 +716,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           }
           @media (max-width: 420px) {
               /* CELULAR VIEW (até 420px) */
-              .kanban-column { min-width: 85vw !important; width: 85vw !important; max-width: 100% !important; margin-right: 12px !important; scroll-snap-align: center; }
+              .kanban-column { min-width: calc(85vw * var(--kanban-zoom, 1)) !important; width: calc(85vw * var(--kanban-zoom, 1)) !important; max-width: 100% !important; margin-right: 12px !important; scroll-snap-align: center; }
           }
 
           .form-control, .form-select, .input-group-text { background-color: #222; border: 1px solid rgba(255,255,255,0.1); color: #ffffff !important; font-size: 0.8rem; transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease; }
@@ -639,7 +736,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           
           body.theme-light .kanban-column {
               background-color: #f4f5f7 !important; 
-              border-right: 1px solid #dcdcdc !important; 
+              border: 1px solid #dcdcdc !important; 
           }
           body.theme-light .kanban-header {
               background-color: #f8f9fa !important;
@@ -842,111 +939,119 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
       </div>
 
       <div class="content">
-          <div class="row align-items-center w-100 g-3 m-0 position-relative" id="kanban-top-header" style="z-index: 1050;">
+          <div class="kanban-top-bar position-relative" id="kanban-top-header" style="z-index: 1050;">
               
-              <div class="col-auto col-md-4 d-flex align-items-center gap-3 p-0">
-                  <button class="btn btn-sm btn-outline-secondary border-custom d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu"><i class="ph-bold ph-list text-white"></i></button>
-                  <a href="/espacos-trabalho" class="btn btn-sm btn-outline-secondary border-custom text-white d-none d-sm-block" title="Voltar aos Espaços de Trabalho">
+              <div class="kanban-top-left">
+                  <button class="btn btn-sm btn-outline-secondary border-custom d-md-none flex-shrink-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu"><i class="ph-bold ph-list text-white"></i></button>
+                  <a href="/espacos-trabalho" class="btn btn-sm btn-outline-secondary border-custom text-white d-none d-sm-inline-flex align-items-center flex-shrink-0" title="Voltar aos Espaços de Trabalho">
                       <i class="ph-bold ph-arrow-left"></i>
                   </a>
-                  <div>
+                  <div class="min-w-0">
                       <div class="d-flex align-items-center">
-                          <h4 class="mb-0 fw-bold text-white"><i class="ph-fill ph-kanban text-accent me-2"></i>${espacoAtual.nome}</h4>
-                          <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
+                          <h5 class="mb-0 fw-bold text-white text-truncate" style="max-width: 240px;" title="${escapeHtmlAttr(espacoAtual.nome)}"><i class="ph-fill ph-kanban text-accent me-2"></i>${espacoAtual.nome}</h5>
+                          <button type="button" class="btn-ajuda-inline flex-shrink-0" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
                               <i class="ph-fill ph-question"></i>
                           </button>
                       </div>
-                      <span class="text-white-50 mt-1 d-none d-sm-block" style="font-size:0.75rem;">Organize as etapas dos processos internos</span>
+                      <span class="text-white-50 d-none d-xxl-block" style="font-size:0.72rem;">Organize as etapas dos processos internos</span>
                   </div>
               </div>
               
-              <div class="col-12 col-md-4 order-3 order-md-2 p-0 px-md-3 position-relative">
-                <div class="d-flex align-items-center gap-2">
-                    <div class="input-group input-group-sm shadow-sm w-100 kanban-search-bar flex-grow-1" id="btn-tour-pesquisa">
-                        <span class="input-group-text bg-custom-darker border-custom text-muted"><i class="ph-bold ph-magnifying-glass"></i></span>
-                        <input type="text" id="searchInputKanban" class="form-control bg-custom-darker border-custom border-end-0 text-white" placeholder="Pesquisar cards..." onkeyup="pesquisarCardsKanban(this.value)">
-                        <button class="btn btn-outline-secondary bg-custom-darker border-custom border-start-0 text-danger" type="button" onclick="limparPesquisaKanban()" id="clearSearchBtn" style="display: none;"><i class="ph-bold ph-x"></i></button>
-                    </div>
-                    <div id="online-users-container" class="d-flex align-items-center flex-shrink-0" style="min-width: 30px;">
-                        <!-- Avatares de usuários online serão injetados aqui via JS -->
-                    </div>
-                </div>
-                <div id="searchResultsKanban" class="position-absolute w-100 bg-custom-darker border border-custom rounded shadow-lg mt-1 d-none" style="max-height: 300px; overflow-y: auto; left: 0;"></div>
-            </div>
-
-              <div class="col-auto col-md-4 order-2 order-md-3 d-flex justify-content-end p-0 gap-2 align-items-center flex-wrap">
-                  
-                  <!-- BOTÕES DE VISUALIZAÇÃO KANBAN / DATA E SELETOR DE MÊS -->
+              <div class="kanban-top-search">
                   <div class="d-flex align-items-center gap-2">
-                      <div class="btn-group shadow-sm border-custom rounded" role="group" id="btn-tour-view">
-                          <input type="radio" class="btn-check" name="btnradio_view" id="view_kanban" autocomplete="off" checked onchange="window.mudarVisualizacao('default')">
-                          <label class="btn btn-sm btn-outline-secondary text-white border-0" for="view_kanban" title="Visualização Padrão (Kanban)"><i class="ph-bold ph-columns"></i></label>
-
-                          <input type="radio" class="btn-check" name="btnradio_view" id="view_weekday" autocomplete="off" onchange="window.mudarVisualizacao('weekday')">
-                          <label class="btn btn-sm btn-outline-secondary text-white border-0" for="view_weekday" title="Agrupar por Dia da Semana"><i class="ph-bold ph-calendar-check"></i></label>
-
-                          <input type="radio" class="btn-check" name="btnradio_view" id="view_month" autocomplete="off" onchange="window.mudarVisualizacao('month')">
-                          <label class="btn btn-sm btn-outline-secondary text-white border-0" for="view_month" title="Agrupar por Mês"><i class="ph-bold ph-calendar-blank"></i></label>
+                      <div class="input-group input-group-sm shadow-sm w-100 kanban-search-bar flex-grow-1" id="btn-tour-pesquisa">
+                          <span class="input-group-text bg-custom-darker border-custom text-muted"><i class="ph-bold ph-magnifying-glass"></i></span>
+                          <input type="text" id="searchInputKanban" class="form-control bg-custom-darker border-custom border-end-0 text-white" placeholder="Pesquisar cards..." onkeyup="pesquisarCardsKanban(this.value)">
+                          <button class="btn btn-outline-secondary bg-custom-darker border-custom border-start-0 text-danger" type="button" onclick="limparPesquisaKanban()" id="clearSearchBtn" style="display: none;"><i class="ph-bold ph-x"></i></button>
                       </div>
-                      
-                      <!-- SELETOR DE MÊS (Aparece apenas na visualização por dia da semana) -->
-                      <input type="month" id="kanbanMonthPicker" class="form-control form-control-sm bg-custom-darker border-custom text-white shadow-sm" style="display: none; width: auto;" onchange="window.renderizarKanban()">
+                      <div id="online-users-container" class="d-flex align-items-center flex-shrink-0">
+                          <!-- Avatares de usuários online serão injetados aqui via JS -->
+                      </div>
                   </div>
+                  <div id="searchResultsKanban" class="position-absolute w-100 bg-custom-darker border border-custom rounded shadow-lg mt-1 d-none" style="max-height: 300px; overflow-y: auto; left: 0;"></div>
+              </div>
 
-                  <div class="d-flex align-items-center gap-1">
-                      <button class="btn btn-sm btn-outline-secondary text-white border-custom shadow-sm px-2" onclick="abrirModalEtiquetas()" title="Etiquetas" id="btn-tour-tags">
-                          <i class="ph-bold ph-tag"></i> <span class="d-none d-md-inline ms-1">Etiquetas</span>
-                      </button>
+              <div class="kanban-top-actions">
+                  <!-- BOTÕES DE VISUALIZAÇÃO KANBAN / DATA E SELETOR DE MÊS -->
+                  <div class="btn-group shadow-sm border border-custom rounded flex-shrink-0" role="group" id="btn-tour-view">
+                      <input type="radio" class="btn-check" name="btnradio_view" id="view_kanban" autocomplete="off" checked onchange="window.mudarVisualizacao('default')">
+                      <label class="btn btn-sm btn-outline-secondary text-white border-0" for="view_kanban" title="Visualização Padrão (Kanban)"><i class="ph-bold ph-columns"></i></label>
 
-                      <!-- MENU DE CONFIGURAÇÕES DA VIEW (TEMA / BACKGROUND / REGRAS) -->
-                      <div class="dropdown" id="btn-tour-config">
-                          <button class="btn btn-sm btn-outline-secondary text-white border-custom shadow-sm px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Configurações da View">
-                          <i class="ph-bold ph-gear"></i>
-                          </button>
-                          <ul class="dropdown-menu dropdown-menu-dark shadow-lg p-0" style="background-color: #2a2a2a; border-color: rgba(255,255,255,0.1); min-width: 235px; z-index: 1060;">
-                              <li class="px-3 py-2 border-bottom border-custom">
-                                  <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
-                                      <input class="form-check-input cursor-pointer m-0" type="checkbox" id="themeSwitch" onchange="toggleTheme()" style="width: 32px; height: 16px;">
-                                      <label class="form-check-label text-white cursor-pointer fw-medium m-0" for="themeSwitch" style="font-size: 0.85rem; padding-top: 2px;">Modo Claro</label>
-                                  </div>
-                              </li>
-                              <li class="px-3 py-2 border-bottom border-custom">
-                                  <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
-                                      <input class="form-check-input cursor-pointer m-0" type="checkbox" id="percasSwitch" onchange="togglePercasWorkspace(this.checked)" ${espacoAtual.percas_ativo ? 'checked' : ''} style="width: 32px; height: 16px;">
-                                      <label class="form-check-label text-white cursor-pointer fw-medium m-0" for="percasSwitch" style="font-size: 0.85rem; padding-top: 2px;">Percas(Produção)</label>
-                                  </div>
-                              </li>
-                              
-                              <li class="px-3 py-2 border-bottom border-custom">
-                                  <button class="btn btn-sm btn-outline-info w-100 fw-bold border-custom d-flex align-items-center justify-content-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#modalFiltrosOrdenacao">
-                                      <i class="ph-bold ph-funnel"></i> Filtros e Ordenação
-                                  </button>
-                              </li>
+                      <input type="radio" class="btn-check" name="btnradio_view" id="view_weekday" autocomplete="off" onchange="window.mudarVisualizacao('weekday')">
+                      <label class="btn btn-sm btn-outline-secondary text-white border-0" for="view_weekday" title="Agrupar por Dia da Semana"><i class="ph-bold ph-calendar-check"></i></label>
 
-                              <li class="px-3 py-2 border-bottom border-custom">
-                                  <button class="btn btn-sm btn-outline-secondary w-100 fw-bold border-custom text-white d-flex align-items-center justify-content-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#modalExclusaoAutomatica">
-                                      <i class="ph-bold ph-clock-counter-clockwise"></i> Exclusão programada
-                                  </button>
-                              </li>
-                              <li class="px-3 py-2 border-bottom border-custom">
-                                  <button class="btn btn-sm btn-outline-success w-100 fw-bold border-custom d-flex align-items-center justify-content-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#modalExportacaoRelatorio">
-                                      <i class="ph-bold ph-file-csv"></i> Baixar Relatório
-                                  </button>
-                              </li>
-                              <li class="px-3 py-3">
-                                  <label class="form-label text-white fw-medium mb-2 d-block" style="font-size: 0.8rem;"><i class="ph-bold ph-image me-1"></i> Papel de Parede</label>
-                                  <div class="d-flex flex-column gap-2">
-                                      <input class="d-none" type="file" id="bgUpload" accept="image/*" onchange="changeBackground(this, ${espacoAtual.id})">
-                                      <button class="btn btn-sm btn-outline-secondary w-100 fw-bold border-custom text-white" onclick="document.getElementById('bgUpload').click()"><i class="ph-bold ph-upload-simple me-1"></i> Escolher Fundo</button>
-                                      <button class="btn btn-sm btn-outline-danger w-100 fw-bold" onclick="clearBackground(${espacoAtual.id})" style="font-size: 0.75rem;"><i class="ph-bold ph-trash me-1"></i> Remover Fundo</button>
-                                  </div>
-                              </li>
-                          </ul>
-                      </div>
+                      <input type="radio" class="btn-check" name="btnradio_view" id="view_month" autocomplete="off" onchange="window.mudarVisualizacao('month')">
+                      <label class="btn btn-sm btn-outline-secondary text-white border-0" for="view_month" title="Agrupar por Mês"><i class="ph-bold ph-calendar-blank"></i></label>
                   </div>
                   
-                  <button id="btn-tour-coluna" class="btn btn-sm btn-primary fw-bold shadow-sm text-dark px-2" data-bs-toggle="modal" data-bs-target="#modalNovaColuna">
-                      <i class="ph-bold ph-plus"></i> <span class="d-none d-md-inline ms-1">Nova Coluna</span>
+                  <!-- SELETOR DE MÊS (Aparece apenas na visualização por dia da semana) -->
+                  <input type="month" id="kanbanMonthPicker" class="form-control form-control-sm bg-custom-darker border-custom text-white shadow-sm flex-shrink-0" style="display: none;" onchange="window.renderizarKanban()">
+
+                  <!-- CONTROLE DE ZOOM DAS COLUNAS -->
+                  <div class="btn-group shadow-sm border border-custom rounded kanban-zoom-group flex-shrink-0" role="group" id="btn-tour-zoom">
+                      <button type="button" class="btn btn-sm btn-outline-secondary text-white border-0 px-2" id="btnZoomOut" onclick="window.alterarZoomKanban(-10)" title="Reduzir colunas (Zoom -)">
+                          <i class="ph-bold ph-magnifying-glass-minus"></i>
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline-secondary text-white border-0 px-2 fw-semibold" id="btnZoomReset" onclick="window.resetarZoomKanban()" title="Restaurar tamanho padrão (100%)" style="min-width: 44px; font-size: 0.72rem;">
+                          100%
+                      </button>
+                      <button type="button" class="btn btn-sm btn-outline-secondary text-white border-0 px-2" id="btnZoomIn" onclick="window.alterarZoomKanban(10)" title="Aumentar colunas (Zoom +)">
+                          <i class="ph-bold ph-magnifying-glass-plus"></i>
+                      </button>
+                  </div>
+
+                  <button class="btn btn-sm btn-outline-secondary text-white border-custom shadow-sm px-2 flex-shrink-0" onclick="abrirModalEtiquetas()" title="Etiquetas" id="btn-tour-tags">
+                      <i class="ph-bold ph-tag"></i>
+                  </button>
+
+                  <!-- MENU DE CONFIGURAÇÕES DA VIEW (TEMA / BACKGROUND / REGRAS) -->
+                  <div class="dropdown flex-shrink-0" id="btn-tour-config">
+                      <button class="btn btn-sm btn-outline-secondary text-white border-custom shadow-sm px-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Configurações da View">
+                          <i class="ph-bold ph-gear"></i>
+                      </button>
+                      <ul class="dropdown-menu dropdown-menu-dark shadow-lg p-0" style="background-color: #2a2a2a; border-color: rgba(255,255,255,0.1); min-width: 235px; z-index: 1060;">
+                          <li class="px-3 py-2 border-bottom border-custom">
+                              <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
+                                  <input class="form-check-input cursor-pointer m-0" type="checkbox" id="themeSwitch" onchange="toggleTheme()" style="width: 32px; height: 16px;">
+                                  <label class="form-check-label text-white cursor-pointer fw-medium m-0" for="themeSwitch" style="font-size: 0.85rem; padding-top: 2px;">Modo Claro</label>
+                              </div>
+                          </li>
+                          <li class="px-3 py-2 border-bottom border-custom">
+                              <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
+                                  <input class="form-check-input cursor-pointer m-0" type="checkbox" id="percasSwitch" onchange="togglePercasWorkspace(this.checked)" ${espacoAtual.percas_ativo ? 'checked' : ''} style="width: 32px; height: 16px;">
+                                  <label class="form-check-label text-white cursor-pointer fw-medium m-0" for="percasSwitch" style="font-size: 0.85rem; padding-top: 2px;">Percas(Produção)</label>
+                              </div>
+                          </li>
+                          
+                          <li class="px-3 py-2 border-bottom border-custom">
+                              <button class="btn btn-sm btn-outline-info w-100 fw-bold border-custom d-flex align-items-center justify-content-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#modalFiltrosOrdenacao">
+                                  <i class="ph-bold ph-funnel"></i> Filtros e Ordenação
+                              </button>
+                          </li>
+
+                          <li class="px-3 py-2 border-bottom border-custom">
+                              <button class="btn btn-sm btn-outline-secondary w-100 fw-bold border-custom text-white d-flex align-items-center justify-content-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#modalExclusaoAutomatica">
+                                  <i class="ph-bold ph-clock-counter-clockwise"></i> Exclusão programada
+                              </button>
+                          </li>
+                          <li class="px-3 py-2 border-bottom border-custom">
+                              <button class="btn btn-sm btn-outline-success w-100 fw-bold border-custom d-flex align-items-center justify-content-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#modalExportacaoRelatorio">
+                                  <i class="ph-bold ph-file-csv"></i> Baixar Relatório
+                              </button>
+                          </li>
+                          <li class="px-3 py-3">
+                              <label class="form-label text-white fw-medium mb-2 d-block" style="font-size: 0.8rem;"><i class="ph-bold ph-image me-1"></i> Papel de Parede</label>
+                              <div class="d-flex flex-column gap-2">
+                                  <input class="d-none" type="file" id="bgUpload" accept="image/*" onchange="changeBackground(this, ${espacoAtual.id})">
+                                  <button class="btn btn-sm btn-outline-secondary w-100 fw-bold border-custom text-white" onclick="document.getElementById('bgUpload').click()"><i class="ph-bold ph-upload-simple me-1"></i> Escolher Fundo</button>
+                                  <button class="btn btn-sm btn-outline-danger w-100 fw-bold" onclick="clearBackground(${espacoAtual.id})" style="font-size: 0.75rem;"><i class="ph-bold ph-trash me-1"></i> Remover Fundo</button>
+                              </div>
+                          </li>
+                      </ul>
+                  </div>
+                  
+                  <button id="btn-tour-coluna" class="btn btn-sm btn-primary fw-bold shadow-sm text-dark px-2 flex-shrink-0" data-bs-toggle="modal" data-bs-target="#modalNovaColuna" title="Nova Coluna">
+                      <i class="ph-bold ph-plus"></i>
                   </button>
               </div>
           </div>
@@ -1367,6 +1472,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Aceda aos outros módulos do Ecoflow por aqui.', placement: 'bottom' },
                   { id: 'btn-tour-pesquisa', title: 'Pesquisa Global', content: 'Encontre cartões rapidamente pelo título, descrição ou dados anexos.', placement: 'bottom' },
                   { id: 'btn-tour-view', title: 'Modos de Visualização', content: 'Agrupe os cartões por Dia da Semana, Mês, ou volte ao Kanban Padrão.', placement: 'bottom' },
+                  { id: 'btn-tour-zoom', title: 'Zoom das Colunas', content: 'Reduza o tamanho das colunas para visualizar mais etapas do quadro ao mesmo tempo, ou clique na porcentagem para voltar a 100%.', placement: 'bottom' },
                   { id: 'btn-tour-tags', title: 'Gestão de Etiquetas', content: 'Crie etiquetas coloridas para classificar visualmente as tarefas.', placement: 'bottom' },
                   { id: 'btn-tour-config', title: 'Configurações do Quadro', content: 'Ajuste o tema, regras de exclusão, filtros, exportação e papel de parede.', placement: 'bottom' },
                   { id: 'btn-tour-coluna', title: 'Nova Coluna', content: 'Crie uma nova coluna/etapa para o fluxo de trabalho.', placement: 'bottom' }
@@ -1851,10 +1957,50 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               
               const monthPicker = document.getElementById('kanbanMonthPicker');
               if (monthPicker) {
-                  monthPicker.style.display = window.kanbanViewMode === 'weekday' ? 'inline-block' : 'none';
+                  monthPicker.style.display = window.kanbanViewMode === 'weekday' ? 'block' : 'none';
               }
               
               window.renderizarKanban();
+          };
+
+          // ==========================================
+          // CONTROLE DE ZOOM DAS COLUNAS DO BOARD
+          // ==========================================
+          window.kanbanZoom = 100;
+          const KANBAN_ZOOM_MIN = 50;
+          const KANBAN_ZOOM_MAX = 100;
+
+          window.aplicarZoomKanban = function(novoZoom) {
+              const clamped = Math.min(KANBAN_ZOOM_MAX, Math.max(KANBAN_ZOOM_MIN, Number(novoZoom) || 100));
+              window.kanbanZoom = clamped;
+
+              const board = document.getElementById('kanbanBoard');
+              if (board) {
+                  board.style.setProperty('--kanban-zoom', (clamped / 100).toFixed(2));
+                  board.classList.toggle('kanban-zoom-compact', clamped <= 70);
+              }
+
+              const btnReset = document.getElementById('btnZoomReset');
+              const btnOut = document.getElementById('btnZoomOut');
+              const btnIn = document.getElementById('btnZoomIn');
+
+              if (btnReset) {
+                  btnReset.textContent = clamped + '%';
+                  btnReset.classList.toggle('text-accent', clamped < 100);
+                  btnReset.classList.toggle('text-white', clamped === 100);
+              }
+              if (btnOut) btnOut.disabled = clamped <= KANBAN_ZOOM_MIN;
+              if (btnIn) btnIn.disabled = clamped >= KANBAN_ZOOM_MAX;
+
+              localStorage.setItem('kanbanZoom_${espacoAtual.id}_' + NOME_USUARIO, String(clamped));
+          };
+
+          window.alterarZoomKanban = function(delta) {
+              window.aplicarZoomKanban(window.kanbanZoom + delta);
+          };
+
+          window.resetarZoomKanban = function() {
+              window.aplicarZoomKanban(100);
           };
 
           window.ordenarColuna = function(colId, tipo) {
@@ -2076,8 +2222,12 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   const btnNovaCol = document.getElementById('btnNovaColunaHeader');
                   if (btnNovaCol) btnNovaCol.style.display = savedViewMode === 'default' ? 'inline-block' : 'none';
                   
-                  if (monthPicker) monthPicker.style.display = savedViewMode === 'weekday' ? 'inline-block' : 'none';
+                  if (monthPicker) monthPicker.style.display = savedViewMode === 'weekday' ? 'block' : 'none';
               }
+
+              // Recuperar zoom salvo do usuário
+              const savedZoom = parseInt(localStorage.getItem('kanbanZoom_${espacoAtual.id}_' + NOME_USUARIO), 10);
+              window.aplicarZoomKanban(!isNaN(savedZoom) ? savedZoom : 100);
 
               ${espacoAtual.wallpaper ? `aplicarWallpaper('/uploads/${espacoAtual.wallpaper}');` : ''}
 
@@ -2665,15 +2815,35 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   }
               }
               
+              const isMesAtual = selYear === hoje.getFullYear() && selMonth === hoje.getMonth();
+              let segundaBase;
+
+              if (isMesAtual) {
+                  const diaSemanaHoje = hoje.getDay();
+                  const diffParaSegunda = diaSemanaHoje === 0 ? -6 : 1 - diaSemanaHoje;
+                  segundaBase = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + diffParaSegunda);
+              } else {
+                  const primeiroDiaMes = new Date(selYear, selMonth, 1);
+                  const offsetPrimeiraSegunda = (1 - primeiroDiaMes.getDay() + 7) % 7;
+                  segundaBase = new Date(selYear, selMonth, 1 + offsetPrimeiraSegunda);
+              }
+
+              const fmtDiaMes = (offsetDias) => {
+                  const dt = new Date(segundaBase.getFullYear(), segundaBase.getMonth(), segundaBase.getDate() + offsetDias);
+                  const d = String(dt.getDate()).padStart(2, '0');
+                  const m = String(dt.getMonth() + 1).padStart(2, '0');
+                  return '(' + d + '/' + m + ')';
+              };
+
               const cols = [
                   { id: 'v_atrasados', titulo: 'Atrasados (Vencidos)', cor: '#dc3545', cards: [], isVirtual: true },
-                  { id: 'v_seg', titulo: 'Segunda-feira', cor: '#08c068', cards: [], isVirtual: true },
-                  { id: 'v_ter', titulo: 'Terça-feira', cor: '#08c068', cards: [], isVirtual: true },
-                  { id: 'v_qua', titulo: 'Quarta-feira', cor: '#08c068', cards: [], isVirtual: true },
-                  { id: 'v_qui', titulo: 'Quinta-feira', cor: '#08c068', cards: [], isVirtual: true },
-                  { id: 'v_sex', titulo: 'Sexta-feira', cor: '#08c068', cards: [], isVirtual: true },
-                  { id: 'v_sab', titulo: 'Sábado', cor: '#08c068', cards: [], isVirtual: true },
-                  { id: 'v_dom', titulo: 'Domingo', cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_seg', titulo: 'Segunda-feira ' + fmtDiaMes(0), cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_ter', titulo: 'Terça-feira ' + fmtDiaMes(1), cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_qua', titulo: 'Quarta-feira ' + fmtDiaMes(2), cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_qui', titulo: 'Quinta-feira ' + fmtDiaMes(3), cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_sex', titulo: 'Sexta-feira ' + fmtDiaMes(4), cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_sab', titulo: 'Sábado ' + fmtDiaMes(5), cor: '#08c068', cards: [], isVirtual: true },
+                  { id: 'v_dom', titulo: 'Domingo ' + fmtDiaMes(6), cor: '#08c068', cards: [], isVirtual: true },
                   { id: 'v_semprazo', titulo: 'Sem Prazo Definido', cor: '#6c757d', cards: [], isVirtual: true }
               ];
 
@@ -2868,14 +3038,26 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                               if (a.prazo && !b.prazo) return -1; 
                               if (!a.prazo && !b.prazo) return 0;
                               return new Date(b.prazo).getTime() - new Date(a.prazo).getTime();
-                          } else if (tipoOrdem === 'etiqueta_asc') {
-                              const tagA = (a.etiquetas && a.etiquetas.length > 0) ? a.etiquetas[0].nome.toLowerCase() : '\\uFFFF';
-                              const tagB = (b.etiquetas && b.etiquetas.length > 0) ? b.etiquetas[0].nome.toLowerCase() : '\\uFFFF';
-                              return tagA.localeCompare(tagB);
-                          } else if (tipoOrdem === 'etiqueta_desc') {
-                              const tagA = (a.etiquetas && a.etiquetas.length > 0) ? a.etiquetas[0].nome.toLowerCase() : '\\uFFFF';
-                              const tagB = (b.etiquetas && b.etiquetas.length > 0) ? b.etiquetas[0].nome.toLowerCase() : '\\uFFFF';
-                              return tagB.localeCompare(tagA);
+                          } else if (tipoOrdem === 'etiqueta_asc' || tipoOrdem === 'etiqueta_desc') {
+                              const obterNomeTag = (card) => {
+                                  if (!card || !Array.isArray(card.etiquetas) || card.etiquetas.length === 0) return '';
+                                  const primeira = card.etiquetas[0];
+                                  if (primeira && typeof primeira === 'object' && primeira.nome) {
+                                      return String(primeira.nome).toLowerCase();
+                                  }
+                                  const tagId = (primeira && typeof primeira === 'object') ? primeira.id : primeira;
+                                  const encontrada = etiquetasDados.find(e => String(e.id) === String(tagId));
+                                  return encontrada && encontrada.nome ? String(encontrada.nome).toLowerCase() : '';
+                              };
+
+                              const tagA = obterNomeTag(a);
+                              const tagB = obterNomeTag(b);
+                              if (!tagA && !tagB) return 0;
+                              if (!tagA) return 1;
+                              if (!tagB) return -1;
+                              return tipoOrdem === 'etiqueta_asc'
+                                  ? tagA.localeCompare(tagB)
+                                  : tagB.localeCompare(tagA);
                           } else {
                               if (!a.prazo && b.prazo) return 1;  
                               if (a.prazo && !b.prazo) return -1; 
@@ -2964,7 +3146,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       </div>\`;
 
                   const titleEditable = isVirtual ? 
-                      \`<span class="text-truncate fw-bold me-2" style="padding: 2px 4px; font-size: 0.9rem;">\${window.escapeHtmlAttr(col.titulo)}</span>\` : 
+                      \`<span class="text-truncate fw-bold me-2" style="padding: 2px 4px; font-size: 0.9rem;" title="\${window.escapeHtmlAttr(col.titulo)}">\${window.escapeHtmlAttr(col.titulo)}</span>\` : 
                       \`<span class="text-truncate column-title-inline" contenteditable="true" onblur="salvarTituloColuna(\${col.id}, this)" onkeydown="if(event.keyCode===13){event.preventDefault(); this.blur();}" onpaste="colarTextoPuro(event)">\${window.escapeHtmlAttr(col.titulo)}</span>\`;
                   
                   const actionButtons = isVirtual ? 
@@ -3786,7 +3968,14 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       c.concluido = dados.concluido;
                       c.prazo = dados.prazo;
                       c.prioridade = dados.prioridade;
-                      if (dados.etiquetas !== undefined) c.etiquetas = dados.etiquetas;
+                      if (dados.etiquetas !== undefined) {
+                          c.etiquetas = (Array.isArray(dados.etiquetas) ? dados.etiquetas : []).map(t => {
+                              if (t && typeof t === 'object' && t.nome !== undefined) return t;
+                              const tagId = (t && typeof t === 'object') ? t.id : t;
+                              const tagObj = etiquetasDados.find(e => String(e.id) === String(tagId));
+                              return tagObj || { id: parseInt(tagId, 10), nome: '', cor: '#6c757d' };
+                          });
+                      }
                       if (dados.percas_pintura !== undefined) c.percas_pintura = dados.percas_pintura;
                       if (dados.percas_corte !== undefined) c.percas_corte = dados.percas_corte;
 

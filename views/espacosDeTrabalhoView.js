@@ -922,7 +922,7 @@ function espacosDeTrabalhoView(usuario, espacos = [], usuarios = []) {
               <div id="boardsOnlineContainer" class="d-inline-flex align-items-center">
                 <span class="hero-pill text-white-50">
                   <span class="rounded-circle me-2" style="width: 7px; height: 7px; background-color: rgba(255,255,255,0.3); display: inline-block;"></span>
-                  Nenhum online nos boards
+                  Nenhum online
                 </span>
               </div>
             </div>
@@ -1184,14 +1184,14 @@ function espacosDeTrabalhoView(usuario, espacos = [], usuarios = []) {
                   container.innerHTML =
                       '<span class="hero-pill text-white-50">' +
                           '<span class="rounded-circle me-2" style="width: 7px; height: 7px; background-color: rgba(255,255,255,0.3); display: inline-block;"></span>' +
-                          'Nenhum online nos boards' +
+                          'Nenhum online' +
                       '</span>';
               } else {
                   const avatarsHtml = montarHtmlAvataresOnline(listaOnline, 5, (u) => {
                       const sufixoBoard = u.boards.length > 0 ? ' • Online em: ' + u.boards.join(', ') : ' • Online no board';
                       return u.nome + sufixoBoard;
                   });
-                  const labelTexto = listaOnline.length === 1 ? '1 online nos boards' : listaOnline.length + ' online nos boards';
+                  const labelTexto = listaOnline.length === 1 ? '1 online' : listaOnline.length + ' online';
 
                   container.innerHTML =
                       '<div class="hero-online-wrap shadow-sm">' +

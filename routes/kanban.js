@@ -99,14 +99,37 @@ router.get("/kanban", isLogged, (req, res) => {
 
                         db.query("SELECT * FROM kanban_anexos WHERE card_id IN (?)", [idsCards], (errAnexos, anexos) => {
                             db.query("SELECT * FROM kanban_cards_etiquetas WHERE card_id IN (?)", [idsCards], (errEtiquetasCards, relacoes) => {
+                                db.query(`
+                                    SELECT card_id, usuario, MAX(criado_em) AS ultima_acao
+                                    FROM kanban_historico
+                                    WHERE card_id IN (?)
+                                      AND usuario IS NOT NULL
+                                      AND TRIM(usuario) != ''
+                                      AND LOWER(TRIM(usuario)) NOT IN ('sistema', 'omie')
+                                    GROUP BY card_id, usuario
+                                    ORDER BY ultima_acao DESC
+                                `, [idsCards], (errHistEditores, editoresRows) => {
 
                                 const anexosGerais = anexos || [];
                                 const relacoesGerais = relacoes || [];
+                                const editoresGerais = (!errHistEditores && Array.isArray(editoresRows)) ? editoresRows : [];
+
+                                const editoresPorCard = new Map();
+                                editoresGerais.forEach(row => {
+                                    const nome = String(row.usuario || '').trim();
+                                    if (!nome) return;
+                                    if (!editoresPorCard.has(row.card_id)) editoresPorCard.set(row.card_id, []);
+                                    const lista = editoresPorCard.get(row.card_id);
+                                    if (!lista.some(u => u.toLowerCase() === nome.toLowerCase())) {
+                                        lista.push(nome);
+                                    }
+                                });
 
                                 cards.forEach(card => {
                                     card.anexos = anexosGerais.filter(a => a.card_id === card.id);
                                     const idsEtiquetasDesteCard = relacoesGerais.filter(r => r.card_id === card.id).map(r => r.etiqueta_id);
                                     card.etiquetas = espacoAtual.etiquetas.filter(e => idsEtiquetasDesteCard.includes(e.id));
+                                    card.editores = editoresPorCard.get(card.id) || [];
                                 });
 
                                 const now = new Date();
@@ -161,6 +184,7 @@ router.get("/kanban", isLogged, (req, res) => {
                                 }
 
                                 res.send(kanbanView(req.session.user, colunas, espacoAtual, avisosExclusao, listaColaboradores));
+                                });
                             });
                         });
                     });

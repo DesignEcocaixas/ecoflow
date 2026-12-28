@@ -509,6 +509,78 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               font-size: max(0.56rem, calc(0.68rem * var(--kanban-zoom, 1))) !important;
           }
           .kanban-card:hover { box-shadow: 0 6px 12px rgba(0,0,0,0.3); background-color: #2d2d2d; }
+
+          /* Animação suave de entrada ao carregar o Kanban */
+          @keyframes kanbanHeaderEnter {
+              from {
+                  opacity: 0;
+                  transform: translate3d(0, -12px, 0);
+              }
+              to {
+                  opacity: 1;
+                  transform: none;
+              }
+          }
+          @keyframes kanbanColEnter {
+              from {
+                  opacity: 0;
+                  transform: translate3d(0, 18px, 0) scale(0.985);
+              }
+              to {
+                  opacity: 1;
+                  transform: none;
+              }
+          }
+          @keyframes kanbanBgFadeIn {
+              from { opacity: 0; }
+              to { opacity: 1; }
+          }
+          #kanban-top-header {
+              animation: kanbanHeaderEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+          }
+          .kanban-column.kanban-col-enter {
+              animation: kanbanColEnter 0.46s cubic-bezier(0.22, 1, 0.36, 1) var(--enter-delay, 0ms) backwards;
+          }
+          body.has-wallpaper .kanban-wallpaper-bg {
+              animation: kanbanBgFadeIn 0.6s ease both;
+          }
+
+          /* Avatares de usuários que alteraram o card (lado oposto das etiquetas) */
+          .card-editors-avatars {
+              display: inline-flex;
+              align-items: center;
+              flex-shrink: 0;
+          }
+          .card-editor-avatar {
+              width: max(18px, calc(22px * var(--kanban-zoom, 1)));
+              height: max(18px, calc(22px * var(--kanban-zoom, 1)));
+              border-radius: 50%;
+              object-fit: cover;
+              border: 2px solid #2a2a2a;
+              background-color: #1f1f1f;
+              position: relative;
+              transition: transform 0.16s ease, border-color 0.3s ease;
+          }
+          .card-editor-avatar:hover {
+              transform: translateY(-2px) scale(1.1);
+              z-index: 20 !important;
+          }
+          .card-editor-extra {
+              width: max(18px, calc(22px * var(--kanban-zoom, 1)));
+              height: max(18px, calc(22px * var(--kanban-zoom, 1)));
+              border-radius: 50%;
+              border: 2px solid #2a2a2a;
+              background-color: #1f1f1f;
+              color: #08c068;
+              font-size: max(0.5rem, calc(0.58rem * var(--kanban-zoom, 1)));
+              font-weight: 700;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              margin-left: -7px;
+              position: relative;
+              z-index: 0;
+          }
           .kanban-card.sortable-ghost { opacity: 0.5; }
 
           .card-completed { opacity: 0.6; }
@@ -763,6 +835,14 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           body.theme-light .kanban-card .text-white-50 {
               color: #666 !important;
           }
+          body.theme-light .card-editor-avatar,
+          body.theme-light .card-editor-extra {
+              border-color: #ffffff !important;
+          }
+          body.theme-light .card-editor-extra {
+              background-color: #e9ecef !important;
+              color: #198754 !important;
+          }
           body.theme-light .card-completed .card-title-board {
               color: #888888 !important;
           }
@@ -888,12 +968,24 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               color: #000 !important;
           }
 
-          /* BACKGROUND WALLPAPER LOGIC (COM EFEITO DEGRADÊ FLUÍDO) */
-          body.has-wallpaper .content {
+          /* BACKGROUND WALLPAPER LOGIC (COM PARALLAX PAISAGEM + DEGRADÊ FLUÍDO) */
+          .kanban-wallpaper-bg {
+              position: absolute;
+              top: -4%;
+              left: -6%;
+              width: 112%;
+              height: 108%;
               background-size: cover;
               background-position: center;
               background-repeat: no-repeat;
-              background-attachment: fixed;
+              z-index: 0;
+              pointer-events: none;
+              display: none;
+              will-change: transform;
+              transform: translate3d(0, 0, 0);
+          }
+          body.has-wallpaper .kanban-wallpaper-bg {
+              display: block;
           }
           body.has-wallpaper .content::before {
               content: "";
@@ -901,12 +993,12 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               top: 0; left: 0; right: 0;
               height: 250px;
               background: linear-gradient(to bottom, rgba(15,15,15,0.85) 0%, transparent 100%);
-              z-index: 0;
+              z-index: 1;
               pointer-events: none;
           }
-          body.has-wallpaper .content > * {
+          body.has-wallpaper .content > *:not(.kanban-wallpaper-bg) {
               position: relative;
-              z-index: 1;
+              z-index: 2;
           }
           body.has-wallpaper .kanban-column {
               background-color: rgba(34, 34, 34, 0.85) !important;
@@ -939,6 +1031,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
       </div>
 
       <div class="content">
+          <div id="kanbanWallpaperBg" class="kanban-wallpaper-bg" aria-hidden="true"></div>
           <div class="kanban-top-bar position-relative" id="kanban-top-header" style="z-index: 1050;">
               
               <div class="kanban-top-left">
@@ -1598,6 +1691,16 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           window.lastFeedbackTime = window.lastFeedbackTime || {};
           
           window.filtroEtiquetasAtivo = [];
+          window.kanbanEntradaAnimada = false;
+
+          function registrarEditorNoCard(card, nomeUsuario) {
+              if (!card || !nomeUsuario) return;
+              const nome = String(nomeUsuario).trim();
+              if (!nome || ['sistema', 'omie', 'um colega'].includes(nome.toLowerCase())) return;
+              if (!Array.isArray(card.editores)) card.editores = [];
+              card.editores = card.editores.filter(u => String(u).trim().toLowerCase() !== nome.toLowerCase());
+              card.editores.unshift(nome);
+          }
 
           // ==========================================
           // CONTROLO DE NOTIFICAÇÕES (TOASTS)
@@ -1641,9 +1744,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
 
           // Função para encontrar a foto do usuário
           function getUsuarioFoto(nomeUsuario) {
-              const u = colabCache.find(x => x.nome.toLowerCase() === nomeUsuario.toLowerCase());
+              const alvo = String(nomeUsuario || '').trim().toLowerCase();
+              const u = colabCache.find(x => x && x.nome && x.nome.trim().toLowerCase() === alvo);
               if (u && u.foto) return '/uploads/' + u.foto;
-              return \`https://ui-avatars.com/api/?name=\${encodeURIComponent(nomeUsuario)}&background=1f1f1f&color=fff&size=64&font-size=0.33\`;
+              return 'https://ui-avatars.com/api/?name=' + encodeURIComponent(nomeUsuario || 'U') + '&background=1f1f1f&color=fff&size=64&font-size=0.33';
           }
 
           function renderizarUsuariosOnline(usersList) {
@@ -1993,6 +2097,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               if (btnIn) btnIn.disabled = clamped >= KANBAN_ZOOM_MAX;
 
               localStorage.setItem('kanbanZoom_${espacoAtual.id}_' + NOME_USUARIO, String(clamped));
+              if (typeof window.atualizarParallaxFundo === 'function') {
+                  setTimeout(() => window.atualizarParallaxFundo(false), 220);
+              }
           };
 
           window.alterarZoomKanban = function(delta) {
@@ -2255,6 +2362,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   ocultarSkeletonGlobais();
                   renderizarKanban();
                   iniciarArrastoMouse();
+                  iniciarParallaxWallpaper();
               }, 150);
 
               const descEl = document.getElementById('modalCardDescricao');
@@ -2343,11 +2451,104 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               }
           };
 
-          window.aplicarWallpaper = function(url) {
+          // ==========================================
+          // PARALLAX PAISAGEM NO WALLPAPER AO ROLAR
+          // ==========================================
+          const kanbanParallaxState = {
+              targetX: 0,
+              targetY: 0,
+              currentX: 0,
+              currentY: 0,
+              rafId: null,
+              bound: false
+          };
+
+          window.atualizarParallaxFundo = function(imediato = false, verticalTargetEl = null) {
+              const bgLayer = document.getElementById('kanbanWallpaperBg');
               const contentDiv = document.querySelector('.content');
-              if(contentDiv && url) {
-                  contentDiv.style.backgroundImage = 'linear-gradient(to bottom, rgba(15,15,15,0.85) 0%, rgba(15,15,15,0) 250px), url(\\'' + url + '\\')';
+              const board = document.getElementById('kanbanBoard');
+              if (!bgLayer || !contentDiv || !board || !document.body.classList.contains('has-wallpaper')) return;
+
+              const maxShiftX = Math.round(contentDiv.clientWidth * 0.05);
+              const maxShiftY = Math.round(contentDiv.clientHeight * 0.03);
+
+              const maxScrollX = board.scrollWidth - board.clientWidth;
+              if (maxScrollX > 1) {
+                  const ratioX = Math.min(1, Math.max(0, board.scrollLeft / maxScrollX));
+                  kanbanParallaxState.targetX = (0.5 - ratioX) * 2 * maxShiftX;
+              } else {
+                  kanbanParallaxState.targetX = 0;
+              }
+
+              if (verticalTargetEl) {
+                  const maxScrollY = verticalTargetEl.scrollHeight - verticalTargetEl.clientHeight;
+                  if (maxScrollY > 1) {
+                      const ratioY = Math.min(1, Math.max(0, verticalTargetEl.scrollTop / maxScrollY));
+                      kanbanParallaxState.targetY = (0.5 - ratioY) * 2 * maxShiftY;
+                  } else {
+                      kanbanParallaxState.targetY = 0;
+                  }
+              }
+
+              if (imediato) {
+                  kanbanParallaxState.currentX = kanbanParallaxState.targetX;
+                  kanbanParallaxState.currentY = kanbanParallaxState.targetY;
+                  bgLayer.style.transform =
+                      'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, ' + kanbanParallaxState.currentY.toFixed(2) + 'px, 0)';
+                  return;
+              }
+
+              if (!kanbanParallaxState.rafId) {
+                  const animar = () => {
+                      const dx = kanbanParallaxState.targetX - kanbanParallaxState.currentX;
+                      const dy = kanbanParallaxState.targetY - kanbanParallaxState.currentY;
+
+                      kanbanParallaxState.currentX += dx * 0.14;
+                      kanbanParallaxState.currentY += dy * 0.14;
+
+                      bgLayer.style.transform =
+                          'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, ' + kanbanParallaxState.currentY.toFixed(2) + 'px, 0)';
+
+                      if (Math.abs(dx) > 0.15 || Math.abs(dy) > 0.15) {
+                          kanbanParallaxState.rafId = window.requestAnimationFrame(animar);
+                      } else {
+                          kanbanParallaxState.currentX = kanbanParallaxState.targetX;
+                          kanbanParallaxState.currentY = kanbanParallaxState.targetY;
+                          bgLayer.style.transform =
+                              'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, ' + kanbanParallaxState.currentY.toFixed(2) + 'px, 0)';
+                          kanbanParallaxState.rafId = null;
+                      }
+                  };
+                  kanbanParallaxState.rafId = window.requestAnimationFrame(animar);
+              }
+          };
+
+          window.iniciarParallaxWallpaper = function() {
+              const board = document.getElementById('kanbanBoard');
+              if (!board || kanbanParallaxState.bound) return;
+              kanbanParallaxState.bound = true;
+
+              board.addEventListener('scroll', (e) => {
+                  if (e.target === board) {
+                      window.atualizarParallaxFundo(false);
+                  } else if (e.target && e.target.classList && e.target.classList.contains('kanban-cards-container')) {
+                      window.atualizarParallaxFundo(false, e.target);
+                  }
+              }, { passive: true, capture: true });
+
+              window.addEventListener('resize', () => {
+                  window.atualizarParallaxFundo(true);
+              }, { passive: true });
+
+              window.atualizarParallaxFundo(true);
+          };
+
+          window.aplicarWallpaper = function(url) {
+              const bgLayer = document.getElementById('kanbanWallpaperBg');
+              if (bgLayer && url) {
+                  bgLayer.style.backgroundImage = 'url("' + url + '")';
                   document.body.classList.add('has-wallpaper');
+                  window.atualizarParallaxFundo(true);
               }
           };
 
@@ -2358,11 +2559,12 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   const response = await fetch('/espacos-trabalho/wallpaper/' + espacoId, { method: 'POST', body: formData });
                   const data = await response.json();
                   if (data.success) {
-                      const contentDiv = document.querySelector('.content');
-                      if(contentDiv) {
-                          contentDiv.style.backgroundImage = '';
-                          document.body.classList.remove('has-wallpaper');
+                      const bgLayer = document.getElementById('kanbanWallpaperBg');
+                      if (bgLayer) {
+                          bgLayer.style.backgroundImage = '';
+                          bgLayer.style.transform = 'translate3d(0, 0, 0)';
                       }
+                      document.body.classList.remove('has-wallpaper');
                       mostrarToast('sucesso', 'Concluído', 'Papel de parede removido.');
                   }
               } catch (err) {
@@ -2994,13 +3196,18 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   sourceColunas = getVirtualColsMonth();
               }
 
+              const animarEntrada = !window.kanbanEntradaAnimada;
+
               sourceColunas.forEach((col, idx) => {
                   const isVirtual = col.isVirtual;
                   const corColuna = col.cor || '#08c068';
                   const bgHeader = hexToRgba(corColuna, 0.15); 
                   
                   const colDiv = document.createElement('div');
-                  colDiv.className = 'kanban-column';
+                  colDiv.className = animarEntrada ? 'kanban-column kanban-col-enter' : 'kanban-column';
+                  if (animarEntrada) {
+                      colDiv.style.setProperty('--enter-delay', Math.min(idx * 55, 440) + 'ms');
+                  }
                   colDiv.dataset.id = col.id;
                   
                   let cardsHTML = '';
@@ -3232,6 +3439,14 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                         },
                   });
               });
+
+              if (animarEntrada && sourceColunas.length > 0) {
+                  window.kanbanEntradaAnimada = true;
+              }
+
+              if (typeof window.atualizarParallaxFundo === 'function') {
+                  window.atualizarParallaxFundo(true);
+              }
           };
 
           window.aplicarCorColunaVisualmente = function(colunaId, cor) {
@@ -3288,19 +3503,50 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   descPreview = '<div class="text-white-50 mt-1 mb-2 preview-html">' + card.descricao + '</div>';
               }
 
-              let tagsHTML = '';
+              let tagsPillsHTML = '';
               const tagsDoCard = card.etiquetas || [];
               const tagIds = tagsDoCard.map(t => typeof t === 'object' ? t.id : t);
               
               if (tagIds.length > 0) {
-                  tagsHTML = '<div class="d-flex flex-wrap gap-1 mt-2 mb-1">';
                   tagIds.forEach(id => {
                       const tag = etiquetasDados.find(e => e.id == id);
                       if (tag) {
-                          tagsHTML += \`<div class="rounded-pill shadow-sm" style="width: 22px; height: 8px; background-color: \${tag.cor}; border: 1px solid rgba(255,255,255,0.2);" title="\${window.escapeHtmlAttr(tag.nome)}"></div>\`;
+                          tagsPillsHTML += '<div class="rounded-pill shadow-sm" style="width: 22px; height: 8px; background-color: ' + tag.cor + '; border: 1px solid rgba(255,255,255,0.2);" title="' + window.escapeHtmlAttr(tag.nome) + '"></div>';
                       }
                   });
-                  tagsHTML += '</div>';
+              }
+
+              let editoresHTML = '';
+              const editoresLista = Array.isArray(card.editores) ? card.editores.filter(Boolean) : [];
+              if (editoresLista.length > 0) {
+                  const maxAvatares = 4;
+                  editoresHTML = '<div class="card-editors-avatars ms-auto">';
+                  editoresLista.slice(0, maxAvatares).forEach((nomeEditor, index) => {
+                      const fotoUrl = getUsuarioFoto(nomeEditor);
+                      const fallbackUrl = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(nomeEditor) + '&background=1f1f1f&color=fff&size=64&font-size=0.33';
+                      editoresHTML +=
+                          '<img src="' + window.escapeHtmlAttr(fotoUrl) + '" ' +
+                          'data-fallback="' + window.escapeHtmlAttr(fallbackUrl) + '" ' +
+                          'onerror="this.onerror=null; this.src=this.dataset.fallback;" ' +
+                          'alt="' + window.escapeHtmlAttr(nomeEditor) + '" ' +
+                          'title="Alterado por ' + window.escapeHtmlAttr(nomeEditor) + '" ' +
+                          'class="card-editor-avatar shadow-sm" ' +
+                          'style="margin-left: ' + (index === 0 ? '0' : '-7px') + '; z-index: ' + (maxAvatares - index) + ';">';
+                  });
+                  if (editoresLista.length > maxAvatares) {
+                      const extrasNomes = editoresLista.slice(maxAvatares).join(', ');
+                      editoresHTML += '<span class="card-editor-extra shadow-sm" title="Também alteraram: ' + window.escapeHtmlAttr(extrasNomes) + '">+' + (editoresLista.length - maxAvatares) + '</span>';
+                  }
+                  editoresHTML += '</div>';
+              }
+
+              let tagsHTML = '';
+              if (tagsPillsHTML || editoresHTML) {
+                  tagsHTML =
+                      '<div class="d-flex align-items-center justify-content-between gap-2 mt-2 mb-1">' +
+                          '<div class="d-flex flex-wrap align-items-center gap-1">' + tagsPillsHTML + '</div>' +
+                          editoresHTML +
+                      '</div>';
               }
 
               let anexosHTML = '<div class="card-anexos w-100" id="anexos-card-board-' + card.id + '">';
@@ -3864,6 +4110,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   }
               }
 
+              if (!card.isOmie && card.usuario) {
+                  registrarEditorNoCard(card, card.usuario);
+              }
               if(colTarget) colTarget.cards.push(card);
               renderizarKanban();
 
@@ -3900,6 +4149,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               
               if (movedCard) {
                   movedCard.coluna_id = dados.novaColunaId;
+                  if (dados.usuario) registrarEditorNoCard(movedCard, dados.usuario);
                   const newCol = colunasDados.find(c => c.id == dados.novaColunaId);
                   if(newCol) newCol.cards.splice(dados.novaOrdem, 0, movedCard);
               }
@@ -3978,6 +4228,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       }
                       if (dados.percas_pintura !== undefined) c.percas_pintura = dados.percas_pintura;
                       if (dados.percas_corte !== undefined) c.percas_corte = dados.percas_corte;
+                      if (dados.usuario) registrarEditorNoCard(c, dados.usuario);
 
                       console.log('[RASTREIO KANBAN] Socket card_atualizado Card #' + dados.id + ' | Local: "' + col.titulo + '" (' + col.id + ') | DB: ' + (dados.coluna_id || 'N/A') + ' | Por: ' + (dados.usuario || 'N/A'));
 

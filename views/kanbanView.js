@@ -428,8 +428,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           
           .kanban-column {
               background-color: #222;
-              border: 1px solid rgba(255,255,255,0.08);
-              border-radius: 8px;
+              border: none;
+              border-right: 1px dotted rgba(255,255,255,0.22);
+              border-radius: 0px;
               width: calc(305px * var(--kanban-zoom, 1));
               min-width: calc(305px * var(--kanban-zoom, 1));
               max-height: 100%;
@@ -438,20 +439,48 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               box-shadow: none; 
               transition: width 0.2s ease, min-width 0.2s ease, background-color 0.3s ease, border-color 0.3s ease;
               cursor: default;
-              margin-right: 8px;
+              margin-right: 0px;
+          }
+          .kanban-column:last-child {
+              border-right: none;
           }
           .kanban-header {
-              padding: calc(8px * var(--kanban-zoom, 1)) calc(12px * var(--kanban-zoom, 1));
+              position: relative;
+              padding: calc(4px * var(--kanban-zoom, 1)) calc(22px * var(--kanban-zoom, 1)) calc(4px * var(--kanban-zoom, 1)) calc(10px * var(--kanban-zoom, 1));
+              min-height: calc(34px * var(--kanban-zoom, 1));
               font-weight: 600;
-              background-color: #1f1f1f;
-              border-bottom: 1px solid rgba(255,255,255,0.05);
-              border-radius: 8px 8px 0 0;
+              background-color: transparent;
+              border: none;
+              border-radius: 0px;
               color: white;
-              transition: background-color 0.3s ease, border-top-color 0.3s ease, padding 0.2s ease;
+              margin-bottom: 4px;
+              transition: padding 0.2s ease, min-height 0.2s ease;
+          }
+          .kanban-header::before {
+              content: "";
+              position: absolute;
+              top: 0;
+              left: 0;
+              right: 5px;
+              bottom: 0;
+              background-color: #1c1c1c;
+              background-image:
+                  linear-gradient(to bottom, var(--col-color, #08c068) 0, var(--col-color, #08c068) 3px, transparent 3px),
+                  linear-gradient(var(--col-header-bg, rgba(8, 192, 104, 0.24)), var(--col-header-bg, rgba(8, 192, 104, 0.24)));
+              clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%);
+              z-index: 0;
+              pointer-events: none;
+              transition: background-color 0.3s ease;
           }
           .kanban-header .column-title-inline,
           .kanban-header > div > span.fw-bold {
-              font-size: max(0.72rem, calc(0.9rem * var(--kanban-zoom, 1))) !important;
+              font-size: max(0.7rem, calc(0.84rem * var(--kanban-zoom, 1))) !important;
+              line-height: 1.15;
+          }
+          .kanban-header .btn-link {
+              padding-top: 0 !important;
+              padding-bottom: 0 !important;
+              line-height: 1;
           }
           .kanban-board.kanban-zoom-compact .kanban-header .gap-2 {
               gap: 4px !important;
@@ -484,7 +513,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           .kanban-card {
               background-color: #2a2a2a;
               border: 1px solid rgba(255,255,255,0.08);
-              border-radius: 6px;
+              border-radius: 0px;
               padding: calc(12px * var(--kanban-zoom, 1));
               margin-bottom: calc(12px * var(--kanban-zoom, 1));
               cursor: pointer;
@@ -778,7 +807,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               .kanban-board { padding-bottom: 5px; gap: 0px; scroll-padding-left: 8px; }
               
               /* TABLET VIEW (421px até 768px) */
-              .kanban-column { min-width: calc(50vw * var(--kanban-zoom, 1)) !important; width: calc(50vw * var(--kanban-zoom, 1)) !important; max-width: calc(350px * var(--kanban-zoom, 1)) !important; margin-right: 12px !important; scroll-snap-align: center; }
+              .kanban-column { min-width: calc(50vw * var(--kanban-zoom, 1)) !important; width: calc(50vw * var(--kanban-zoom, 1)) !important; max-width: calc(350px * var(--kanban-zoom, 1)) !important; margin-right: 0px !important; scroll-snap-align: center; }
               
               .responsive-modal-row { flex-direction: column; height: auto !important; display: flex; }
               .responsive-modal-col { height: auto !important; overflow-y: visible !important; border-right: none !important; }
@@ -788,7 +817,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           }
           @media (max-width: 420px) {
               /* CELULAR VIEW (até 420px) */
-              .kanban-column { min-width: calc(85vw * var(--kanban-zoom, 1)) !important; width: calc(85vw * var(--kanban-zoom, 1)) !important; max-width: 100% !important; margin-right: 12px !important; scroll-snap-align: center; }
+              .kanban-column { min-width: calc(85vw * var(--kanban-zoom, 1)) !important; width: calc(85vw * var(--kanban-zoom, 1)) !important; max-width: 100% !important; margin-right: 0px !important; scroll-snap-align: center; }
           }
 
           .form-control, .form-select, .input-group-text { background-color: #222; border: 1px solid rgba(255,255,255,0.1); color: #ffffff !important; font-size: 0.8rem; transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease; }
@@ -808,12 +837,19 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           
           body.theme-light .kanban-column {
               background-color: #f4f5f7 !important; 
-              border: 1px solid #dcdcdc !important; 
+              border: none !important;
+              border-right: 1px dotted rgba(0, 0, 0, 0.22) !important; 
+          }
+          body.theme-light .kanban-column:last-child {
+              border-right: none !important;
           }
           body.theme-light .kanban-header {
-              background-color: #f8f9fa !important;
+              background-color: transparent !important;
               color: #333 !important;
-              border-bottom: 1px solid #dcdcdc !important;
+              border-bottom: none !important;
+          }
+          body.theme-light .kanban-header::before {
+              background-color: #eaedf0 !important;
           }
           body.theme-light .kanban-header .column-title-inline {
               color: #333 !important;
@@ -3201,7 +3237,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               sourceColunas.forEach((col, idx) => {
                   const isVirtual = col.isVirtual;
                   const corColuna = col.cor || '#08c068';
-                  const bgHeader = hexToRgba(corColuna, 0.15); 
+                  const bgHeader = hexToRgba(corColuna, 0.24);
                   
                   const colDiv = document.createElement('div');
                   colDiv.className = animarEntrada ? 'kanban-column kanban-col-enter' : 'kanban-column';
@@ -3288,10 +3324,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   }
 
                   const dropdownCores = isVirtual ? 
-                      \`<div class="rounded shadow-sm d-inline-block me-2" style="width: 18px; height: 18px; background-color: \${corColuna}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);"></div>\` : 
-                      \`<div class="dropdown d-inline-block">
-                          <button class="btn btn-sm p-0 border-0 dropdown-toggle hide-caret" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'>
-                              <div class="rounded shadow-sm" style="width: 18px; height: 18px; background-color: \${corColuna}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);"></div>
+                      \`<div class="shadow-sm d-inline-block me-1 flex-shrink-0" style="width: 14px; height: 14px; border-radius: 3px; background-color: \${corColuna}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);"></div>\` : 
+                      \`<div class="dropdown d-inline-block flex-shrink-0">
+                          <button class="btn btn-sm p-0 border-0 dropdown-toggle hide-caret d-flex align-items-center" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}'>
+                              <div class="shadow-sm" style="width: 14px; height: 14px; border-radius: 3px; background-color: \${corColuna}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.2);"></div>
                           </button>
                           <div class="dropdown-menu dropdown-menu-dark p-2 shadow-lg border-custom" style="background-color: #2a2a2a; z-index: 1060;">
                               <div style="display: grid; grid-template-columns: repeat(3, 26px); gap: 6px; justify-content: center;">
@@ -3357,13 +3393,13 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       \`<span class="text-truncate column-title-inline" contenteditable="true" onblur="salvarTituloColuna(\${col.id}, this)" onkeydown="if(event.keyCode===13){event.preventDefault(); this.blur();}" onpaste="colarTextoPuro(event)">\${window.escapeHtmlAttr(col.titulo)}</span>\`;
                   
                   const actionButtons = isVirtual ? 
-                      \`<span class="ms-auto badge bg-custom-dark border border-custom text-white-50">\${col.cards.length} pedidos</span>\` : 
-                      \`<button class="btn btn-sm btn-link p-1 px-1 text-white-50 text-decoration-none" onclick="window.criarCardRapido(\${col.id})" title="Novo Card"><i class="ph-bold ph-plus"></i></button>
-                       <button class="btn btn-sm btn-link p-0 text-white-50 text-decoration-none ms-1" onclick="window.confirmarDeletarColuna(\${col.id})" title="Excluir Coluna"><i class="ph-bold ph-trash"></i></button>\`;
+                      \`<span class="ms-auto badge bg-custom-dark border border-custom text-white-50 py-0 px-2" style="font-size: 0.68rem;">\${col.cards.length} pedidos</span>\` : 
+                      \`<button class="btn btn-sm btn-link p-0 px-1 text-white-50 text-decoration-none" onclick="window.criarCardRapido(\${col.id})" title="Novo Card"><i class="ph-bold ph-plus" style="font-size: 0.85rem;"></i></button>
+                       <button class="btn btn-sm btn-link p-0 text-white-50 text-decoration-none ms-1" onclick="window.confirmarDeletarColuna(\${col.id})" title="Excluir Coluna"><i class="ph-bold ph-trash" style="font-size: 0.85rem;"></i></button>\`;
 
                   colDiv.innerHTML = \`
-                      <div class="kanban-header d-flex align-items-center justify-content-between" style="background-color: \${bgHeader}; border-top: 4px solid \${corColuna};">
-                          <div class="d-flex align-items-center gap-2 w-100 overflow-hidden">
+                      <div class="kanban-header d-flex align-items-center justify-content-between" style="--col-color: \${corColuna}; --col-header-bg: \${bgHeader};">
+                          <div class="d-flex align-items-center gap-2 w-100 overflow-hidden position-relative" style="z-index: 1;">
                               \${dropdownCores}
                               \${titleEditable}
                               \${dropdownConfigColuna}
@@ -3456,7 +3492,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               const colDiv = document.querySelector('.kanban-column[data-id="' + colunaId + '"]');
               if(colDiv) {
                   const header = colDiv.querySelector('.kanban-header');
-                  if(header) { header.style.borderTopColor = cor; header.style.backgroundColor = hexToRgba(cor, 0.15); }
+                  if(header) {
+                      header.style.setProperty('--col-color', cor);
+                      header.style.setProperty('--col-header-bg', hexToRgba(cor, 0.24));
+                  }
                   const dropdownSquare = colDiv.querySelector('.dropdown-toggle > div');
                   if(dropdownSquare) dropdownSquare.style.backgroundColor = cor;
                   

@@ -131,8 +131,63 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
     renderBgSliderVehicle(veiculoPrev1, "pos-prev", true) +
     renderBgSliderVehicle(veiculoNext1, "pos-next", true);
 
-  // Métricas resumidas do veículo
-  const totalGasto = checklists.reduce((acc, c) => acc + Number(c.valor || 0), 0);
+  // Classificação automática de manutenções preventivas (óleo, filtros, correia, revisão, etc.)
+  const normalizarTextoBusca = (str) =>
+    String(str || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const isManutencaoPreventiva = (servico) => {
+    const txt = normalizarTextoBusca(servico);
+    if (!txt) return false;
+
+    const termosPreventivosDiretos =
+      /\b(troca\s+de\s+oleo|filtros?|correia\s+dentada|kit\s+correia|correia\s+(do\s+)?alternador|correia\s+de\s+acessorios?|correia\s+poly[\s-]?v|revisao(\s+(geral|preventiva|periodica|\d+))?|preventiv[ao]s?|alinhamento|balanceamento|geometria|rodizio|fluido\s+de\s+(freio|direcao|arrefecimento)|limpeza\s+de\s+bicos?|higienizacao|palhetas?|velas?\s+de\s+ignicao|troca\s+de\s+velas?)\b/;
+
+    if (termosPreventivosDiretos.test(txt)) return true;
+
+    const excecaoCorretiva =
+      /\b(vazamento|vazando|retentor|carter|junta|cabecote|bomba\s+de\s+oleo|bomba\s+d'?agua|sensor|cebolinha|mangueira|radiador\s+furado|retifica)\b/;
+
+    if (/\b(oleo|lubrificante|aditivo|arrefecimento)\b/.test(txt) && !excecaoCorretiva.test(txt)) {
+      return true;
+    }
+
+    return false;
+  };
+
+  const extrairAnoServico = (d) => {
+    const iso = toDateInput(d);
+    if (!iso) return null;
+    const ano = parseInt(iso.slice(0, 4), 10);
+    return Number.isFinite(ano) ? ano : null;
+  };
+
+  // Métricas resumidas do veículo (ano atual + anos anteriores com registros)
+  const anoAtual = new Date().getFullYear();
+  const dadosManutencoesResumo = checklists.map((c) => ({
+    ano: extrairAnoServico(c.data_servico),
+    valor: Number(c.valor || 0),
+    preventiva: isManutencaoPreventiva(c.servico),
+  }));
+
+  const anosAnteriores = [
+    ...new Set(
+      dadosManutencoesResumo
+        .map((m) => m.ano)
+        .filter((ano) => ano !== null && ano < anoAtual)
+    ),
+  ].sort((a, b) => b - a);
+
+  const temAnosAnteriores = anosAnteriores.length > 0;
+  const manutencoesAnoAtual = dadosManutencoesResumo.filter((m) => m.ano === anoAtual);
+  const totalGastoAnoAtual = manutencoesAnoAtual.reduce((acc, m) => acc + m.valor, 0);
+  const qtdServicosAnoAtual = manutencoesAnoAtual.length;
+  const jsonManutencoesResumo = JSON.stringify(dadosManutencoesResumo).replace(/</g, "\\u003c");
+
   const qtdVencidos = alertas.filter((a) => a.status === "vencido").length;
   const qtdProximos = alertas.filter((a) => a.status === "proximo").length;
   const ultimaManutencao = checklists.length > 0 ? checklists[0] : null;
@@ -940,6 +995,10 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
             ? `<span class="text-info" title="Possui documento em anexo"><i class="fa-solid fa-paperclip me-1"></i>Anexo</span>`
             : "";
 
+          const badgePreventivaMini = isManutencaoPreventiva(c.servico)
+            ? `<span class="text-warning" title="Classificada como manutenção preventiva"><i class="fa-solid fa-oil-can me-1"></i>Preventiva</span>`
+            : "";
+
           return `
             <div
               class="chk-item lesson-row d-flex align-items-center justify-content-between gap-3 mb-2"
@@ -962,6 +1021,7 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
                     <span><i class="fa-solid fa-wrench me-1"></i> ${escapeHtml(c.oficina || "-")}</span>
                     <span><i class="fa-solid fa-user-gear me-1"></i> ${escapeHtml(c.mecanico || "-")}</span>
                     <span><i class="fa-solid fa-gauge-high me-1"></i> ${fmtKM(c.km_servico)} km</span>
+                    ${badgePreventivaMini}
                     ${badgeAnexoMini}
                   </div>
                 </div>
@@ -1077,6 +1137,17 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
       }
       .form-control::placeholder { color: rgba(255,255,255,0.34) !important; }
       .input-group-text { background-color: #242424; color: rgba(255,255,255,0.6); }
+      #switchRemoverPreventivas {
+        background-color: #2b2b2b;
+        border-color: rgba(255,255,255,0.22);
+      }
+      #switchRemoverPreventivas:checked {
+        background-color: #08c068;
+        border-color: #08c068;
+      }
+      #switchRemoverPreventivas:focus {
+        box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.22);
+      }
 
       /* =====================================================================
          HERO ESTILO PÁGINA DE DESCRIÇÃO DE CURSO (PARALLAX POR TRÁS)
@@ -1792,17 +1863,45 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
           <!-- COLUNA LATERAL FIXA -->
           <div class="col-12 col-lg-4">
             <div class="course-sticky-card">
-              <div class="d-flex justify-content-between align-items-start mb-3">
-                <div>
-                  <span class="text-muted text-uppercase fw-bold d-block" style="font-size: 0.65rem; letter-spacing: 0.7px;">Investimento Total</span>
-                  <div class="fw-bold text-accent" style="font-size: 1.55rem; line-height: 1.2;">
-                    R$ ${fmtMoeda(totalGasto)}
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <div style="min-width: 0;">
+                  <span id="labelGastoPeriodo" class="text-muted text-uppercase fw-bold d-block" style="font-size: 0.65rem; letter-spacing: 0.7px;">Gastos em ${anoAtual}</span>
+                  <div id="valorGastoPeriodo" class="fw-bold text-accent" style="font-size: 1.55rem; line-height: 1.2;">
+                    R$ ${fmtMoeda(totalGastoAnoAtual)}
                   </div>
                 </div>
-                <span class="badge bg-custom-darker border border-custom text-white-50" style="font-size: 0.68rem;">
-                  ${checklists.length} serviço(s)
+                <span id="badgeQtdServicosPeriodo" class="badge bg-custom-darker border border-custom text-white-50 flex-shrink-0" style="font-size: 0.68rem;">
+                  ${qtdServicosAnoAtual} serviço(s)
                 </span>
               </div>
+
+              ${
+                temAnosAnteriores
+                  ? `
+              <div class="mb-2">
+                <select id="selectAnoGastoVeiculo" class="form-select form-select-sm bg-custom-darker border-custom text-white" onchange="atualizarResumoGastos()" aria-label="Selecionar ano das manutenções">
+                  <option value="${anoAtual}" selected>${anoAtual} (Ano atual)</option>
+                  ${anosAnteriores.map((ano) => `<option value="${ano}">${ano}</option>`).join("")}
+                  ${anosAnteriores.length > 1 ? `<option value="anteriores">Todos os anos anteriores</option>` : ""}
+                  <option value="todos">Todos os anos</option>
+                </select>
+              </div>`
+                  : ""
+              }
+
+              <div class="p-2 px-3 rounded bg-custom-darker border border-custom mb-3">
+                <div class="form-check form-switch d-flex align-items-center justify-content-between gap-2 ps-0 mb-0">
+                  <label class="form-check-label text-white-50" for="switchRemoverPreventivas" style="font-size: 0.73rem; cursor: pointer;" title="Exclui do cálculo: troca de óleo, filtros, correia dentada, revisão preventiva, alinhamento/balanceamento e fluidos">
+                    <i class="fa-solid fa-filter-circle-xmark text-accent me-1"></i> Remover preventivas
+                  </label>
+                  <input class="form-check-input m-0 flex-shrink-0" type="checkbox" role="switch" id="switchRemoverPreventivas" style="cursor: pointer;" onchange="atualizarResumoGastos()">
+                </div>
+                <small id="infoPreventivasRemovidas" class="text-muted d-block mt-1" style="font-size: 0.66rem;">
+                  Óleo, filtros, correia dentada, revisão...
+                </small>
+              </div>
+
+              <script type="application/json" id="dadosManutencoesResumo" data-ano-atual="${anoAtual}">${jsonManutencoesResumo}</script>
 
               <div class="row g-2 mb-3">
                 <div class="col-6">
@@ -2353,6 +2452,11 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
             const html = await response.text();
             const doc = new DOMParser().parseFromString(html, 'text/html');
 
+            const selectAnoAntigo = document.getElementById('selectAnoGastoVeiculo');
+            const switchPrevAntigo = document.getElementById('switchRemoverPreventivas');
+            const anoSelecionadoAntes = selectAnoAntigo ? selectAnoAntigo.value : null;
+            const removerPrevAntes = switchPrevAntigo ? switchPrevAntigo.checked : false;
+
             const oldContent = document.querySelector('.content');
             const newContent = doc.querySelector('.content');
             if (oldContent && newContent) {
@@ -2367,9 +2471,19 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
               if (!preservarModais.includes(m.id)) document.body.appendChild(m.cloneNode(true));
             });
 
+            const novoSelectAno = document.getElementById('selectAnoGastoVeiculo');
+            if (novoSelectAno && anoSelecionadoAntes && Array.from(novoSelectAno.options).some(o => o.value === anoSelecionadoAntes)) {
+              novoSelectAno.value = anoSelecionadoAntes;
+            }
+            const novoSwitchPrev = document.getElementById('switchRemoverPreventivas');
+            if (novoSwitchPrev) {
+              novoSwitchPrev.checked = removerPrevAntes;
+            }
+
             mostrarToast('sucesso', 'Concluído!', titleMsg);
             initBuscaHistorico();
             initParallaxHero();
+            atualizarResumoGastos();
           } else {
             mostrarToast('erro', 'Erro no Servidor', 'Não foi possível salvar os dados.');
           }
@@ -2474,9 +2588,82 @@ function veiculoDetalhes(usuario, veiculo, checklists = [], alertas = [], alerta
         aplicarParallax();
       }
 
+      function fmtMoedaFront(n) {
+        return Number(n || 0).toLocaleString('pt-BR', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+      }
+
+      function atualizarResumoGastos() {
+        const dadosEl = document.getElementById('dadosManutencoesResumo');
+        const labelEl = document.getElementById('labelGastoPeriodo');
+        const valorEl = document.getElementById('valorGastoPeriodo');
+        const badgeEl = document.getElementById('badgeQtdServicosPeriodo');
+        const infoPrevEl = document.getElementById('infoPreventivasRemovidas');
+        if (!dadosEl || !valorEl) return;
+
+        let lista = [];
+        try {
+          lista = JSON.parse(dadosEl.textContent || '[]');
+        } catch {
+          lista = [];
+        }
+
+        const anoAtual = Number(dadosEl.dataset.anoAtual || new Date().getFullYear());
+        const selectAno = document.getElementById('selectAnoGastoVeiculo');
+        const switchPrev = document.getElementById('switchRemoverPreventivas');
+
+        const periodo = selectAno ? selectAno.value : String(anoAtual);
+        const removerPreventivas = Boolean(switchPrev && switchPrev.checked);
+
+        let filtradasPeriodo = [];
+        let tituloPeriodo = 'Gastos em ' + anoAtual;
+
+        if (periodo === 'todos') {
+          filtradasPeriodo = lista;
+          tituloPeriodo = 'Investimento Total';
+        } else if (periodo === 'anteriores') {
+          filtradasPeriodo = lista.filter(m => m.ano !== null && m.ano < anoAtual);
+          tituloPeriodo = 'Gastos (Anos anteriores)';
+        } else {
+          const anoEscolhido = Number(periodo);
+          filtradasPeriodo = lista.filter(m => m.ano === anoEscolhido);
+          tituloPeriodo = 'Gastos em ' + anoEscolhido;
+        }
+
+        const preventivasNoPeriodo = filtradasPeriodo.filter(m => m.preventiva);
+        const consideradas = removerPreventivas
+          ? filtradasPeriodo.filter(m => !m.preventiva)
+          : filtradasPeriodo;
+
+        const totalExibido = consideradas.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+        const totalRemovido = preventivasNoPeriodo.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+
+        if (labelEl) labelEl.textContent = tituloPeriodo;
+        valorEl.textContent = 'R$ ' + fmtMoedaFront(totalExibido);
+        if (badgeEl) badgeEl.textContent = consideradas.length + ' serviço(s)';
+
+        if (infoPrevEl) {
+          if (removerPreventivas) {
+            if (preventivasNoPeriodo.length > 0) {
+              infoPrevEl.innerHTML =
+                '<i class="fa-solid fa-circle-info text-warning me-1"></i>' +
+                preventivasNoPeriodo.length + ' preventiva(s) fora do cálculo (-R$ ' + fmtMoedaFront(totalRemovido) + ')';
+            } else {
+              infoPrevEl.innerHTML =
+                '<i class="fa-solid fa-check text-accent me-1"></i>Nenhuma preventiva registrada neste período.';
+            }
+          } else {
+            infoPrevEl.textContent = 'Óleo, filtros, correia dentada, revisão...';
+          }
+        }
+      }
+
       window.addEventListener('load', () => {
         initBuscaHistorico();
         initParallaxHero();
+        atualizarResumoGastos();
       });
     </script>
     <script src="/script/checkLogin.js"></script>

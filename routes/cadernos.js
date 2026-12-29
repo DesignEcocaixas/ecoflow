@@ -403,6 +403,45 @@ router.get("/caderno-entregas/top5-caixas", async (req, res) => {
     }
 });
 
+let colunaAtualizadoEmClientesVerificada = false;
+let orderByClientesSql = "ORDER BY atualizado_em DESC, nome ASC";
+
+async function garantirColunaAtualizadoEmClientes() {
+    if (colunaAtualizadoEmClientesVerificada) return orderByClientesSql;
+    try {
+        const [cols] = await db.promise().query(
+            `SELECT COLUMN_NAME
+             FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'clientes_historico'`
+        );
+        const nomesCols = new Set((cols || []).map((c) => c.COLUMN_NAME));
+
+        if (!nomesCols.has("atualizado_em")) {
+            await db.promise().query(
+                "ALTER TABLE clientes_historico ADD COLUMN atualizado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"
+            );
+        }
+
+        if (nomesCols.has("id")) {
+            orderByClientesSql = "ORDER BY atualizado_em DESC, id DESC";
+        } else if (nomesCols.has("criado_em")) {
+            orderByClientesSql = "ORDER BY atualizado_em DESC, criado_em DESC";
+        } else if (nomesCols.has("data_criacao")) {
+            orderByClientesSql = "ORDER BY atualizado_em DESC, data_criacao DESC";
+        } else if (nomesCols.has("created_at")) {
+            orderByClientesSql = "ORDER BY atualizado_em DESC, created_at DESC";
+        } else {
+            orderByClientesSql = "ORDER BY atualizado_em DESC, nome ASC";
+        }
+
+        colunaAtualizadoEmClientesVerificada = true;
+    } catch (err) {
+        console.error("Erro ao verificar/criar coluna atualizado_em em clientes_historico:", err);
+    }
+    return orderByClientesSql;
+}
+
 // =========================================================================
 // 1. ROTA GET: TELA DE GESTÃO DE CLIENTES
 // =========================================================================
@@ -410,11 +449,99 @@ router.get("/clientes", async (req, res) => {
     if (!req.session.user) return res.redirect("/login");
 
     try {
-        const [clientesDB] = await db.promise().query("SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, logo, arte FROM clientes_historico ORDER BY nome ASC");
+        const orderBySql = await garantirColunaAtualizadoEmClientes();
+        const [clientesDB] = await db.promise().query(
+            `SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, logo, arte, atualizado_em
+             FROM clientes_historico
+             ${orderBySql}`
+        );
         res.send(require('../views/clientesView')(req.session.user, clientesDB || []));
     } catch (error) {
         console.error("Erro ao carregar tela de Clientes:", error);
         res.status(500).send("Erro interno.");
+    }
+});
+
+// =========================================================================
+// ROTA GET: EXPORTAR RELATÓRIO EXCEL DE CLIENTES
+// =========================================================================
+router.get("/caderno-entregas/clientes/exportar-excel", async (req, res) => {
+    if (!req.session.user) return res.redirect("/login");
+
+    try {
+        const orderBySql = await garantirColunaAtualizadoEmClientes();
+
+        const [clientes] = await db.promise().query(`
+            SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, arte, atualizado_em
+            FROM clientes_historico
+            ${orderBySql}
+        `);
+
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet("Clientes");
+
+        sheet.columns = [
+            { header: "CLIENTE", key: "nome", width: 32 },
+            { header: "WHATSAPP / CONTATO", key: "contato", width: 20 },
+            { header: "CONTATO SECUNDÁRIO", key: "contato_secundario", width: 20 },
+            { header: "CIDADE", key: "cidade", width: 22 },
+            { header: "LOCALIZAÇÃO", key: "status_mapa", width: 16 },
+            { header: "COORDENADAS", key: "coordenadas", width: 24 },
+            { header: "LINK GOOGLE MAPS", key: "link_endereco", width: 42 },
+            { header: "ARTE CADASTRADA", key: "arte", width: 18 },
+            { header: "ÚLTIMA ATUALIZAÇÃO", key: "atualizado_em", width: 22 }
+        ];
+
+        sheet.getRow(1).eachCell((cell) => {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0D5749" } };
+            cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+            cell.alignment = { horizontal: "center", vertical: "middle" };
+        });
+        sheet.getRow(1).height = 24;
+
+        (clientes || []).forEach((c) => {
+            const mapeado = Boolean(c.coordenadas && String(c.coordenadas).trim() !== "");
+            const atualizadoFmt = c.atualizado_em
+                ? new Date(c.atualizado_em).toLocaleString("pt-BR")
+                : "-";
+
+            const row = sheet.addRow({
+                nome: c.nome || "-",
+                contato: c.contato || "-",
+                contato_secundario: c.contato_secundario || "-",
+                cidade: c.cidade || "Sem cidade",
+                status_mapa: mapeado ? "Mapeado" : "Não mapeado",
+                coordenadas: c.coordenadas || "-",
+                link_endereco: c.link_endereco || "-",
+                arte: c.arte ? "Sim" : "Não",
+                atualizado_em: atualizadoFmt
+            });
+
+            row.getCell("status_mapa").alignment = { horizontal: "center", vertical: "middle" };
+            row.getCell("arte").alignment = { horizontal: "center", vertical: "middle" };
+            row.getCell("atualizado_em").alignment = { horizontal: "center", vertical: "middle" };
+        });
+
+        sheet.eachRow((row) => {
+            row.eachCell((cell) => {
+                cell.border = {
+                    top: { style: "thin" },
+                    left: { style: "thin" },
+                    bottom: { style: "thin" },
+                    right: { style: "thin" }
+                };
+            });
+        });
+
+        const dataHoje = new Date().toLocaleDateString("pt-BR").replace(/\//g, "-");
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", `attachment; filename=Relatorio_Clientes_${dataHoje}.xlsx`);
+
+        await workbook.xlsx.write(res);
+        res.end();
+    } catch (error) {
+        console.error("[ERRO EXPORTAR CLIENTES EXCEL]:", error);
+        res.status(500).send("Erro ao gerar relatório de clientes.");
     }
 });
 
@@ -614,6 +741,7 @@ router.post("/caderno-entregas/clientes/novo", uploadClientes.fields([{ name: 'l
     const arteFile = req.files && req.files['arte'] ? "clientes/" + req.files['arte'][0].filename : null;
 
     try {
+        await garantirColunaAtualizadoEmClientes();
         if (nome && nome.trim() !== '') {
             if ((!coordenadas || coordenadas.trim() === '') && link_endereco && link_endereco.trim() !== '') {
                 const localizacaoResolvida = await obterLocalizacao(nome, link_endereco);
@@ -628,8 +756,8 @@ router.post("/caderno-entregas/clientes/novo", uploadClientes.fields([{ name: 'l
             }
 
             await db.promise().query(`
-                INSERT INTO clientes_historico (nome, link_endereco, coordenadas, cidade, contato, contato_secundario, logo, arte) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?) 
+                INSERT INTO clientes_historico (nome, link_endereco, coordenadas, cidade, contato, contato_secundario, logo, arte, atualizado_em) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) 
                 ON DUPLICATE KEY UPDATE 
                     link_endereco = COALESCE(?, link_endereco), 
                     coordenadas = COALESCE(?, coordenadas),
@@ -637,7 +765,8 @@ router.post("/caderno-entregas/clientes/novo", uploadClientes.fields([{ name: 'l
                     contato = COALESCE(?, contato),
                     contato_secundario = COALESCE(?, contato_secundario),
                     logo = COALESCE(?, logo),
-                    arte = COALESCE(?, arte)
+                    arte = COALESCE(?, arte),
+                    atualizado_em = CURRENT_TIMESTAMP
             `, [
                 nome.trim(),
                 link_endereco || null,
@@ -677,6 +806,7 @@ router.post("/caderno-entregas/clientes/editar", uploadClientes.fields([{ name: 
     const novaArte = req.files && req.files['arte'] ? "clientes/" + req.files['arte'][0].filename : null;
 
     try {
+        await garantirColunaAtualizadoEmClientes();
         if (nomeOriginal && nomeNovo) {
 
             if ((!coordenadas || coordenadas.trim() === '') && link_endereco && link_endereco.trim() !== '') {
@@ -690,7 +820,7 @@ router.post("/caderno-entregas/clientes/editar", uploadClientes.fields([{ name: 
             const fs = require('fs');
             const path = require('path');
 
-            let sql = "UPDATE clientes_historico SET nome = ?, link_endereco = ?, coordenadas = ?, contato = ?, contato_secundario = ?";
+            let sql = "UPDATE clientes_historico SET nome = ?, link_endereco = ?, coordenadas = ?, contato = ?, contato_secundario = ?, atualizado_em = CURRENT_TIMESTAMP";
             let params = [nomeNovo.trim(), link_endereco || null, coordenadas || null, contato || null, contato_secundario || null];
 
             if (novoLogo) {

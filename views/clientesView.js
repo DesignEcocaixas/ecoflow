@@ -598,6 +598,7 @@ function clientesView(usuario, clientesHistorico = []) {
                   <th class="py-2 px-3">Telefone / WhatsApp</th>
                   <th class="py-2 px-3">Cidade</th>
                   <th class="py-2 px-3">Localização</th>
+                  <th class="py-2 px-3">Cadastro</th>
                   <th class="py-2 px-3 text-end">Ações</th>
                 </tr>
               </thead>
@@ -995,6 +996,21 @@ function clientesView(usuario, clientesHistorico = []) {
           }
       });
 
+      function formatarDataCadastro(dataStr) {
+          if (!dataStr) return { curta: '', completa: '' };
+          const dt = new Date(dataStr);
+          if (isNaN(dt.getTime())) return { curta: '', completa: '' };
+          const dia = String(dt.getDate()).padStart(2, '0');
+          const mes = String(dt.getMonth() + 1).padStart(2, '0');
+          const ano = dt.getFullYear();
+          const hora = String(dt.getHours()).padStart(2, '0');
+          const min = String(dt.getMinutes()).padStart(2, '0');
+          return {
+              curta: dia + '/' + mes + '/' + ano,
+              completa: dia + '/' + mes + '/' + ano + ' às ' + hora + ':' + min
+          };
+      }
+
       function filtrarClientesPaginado(pg = 1) {
           const termo = (document.getElementById("searchInputClientes").value || "").toLowerCase().trim();
 
@@ -1002,8 +1018,9 @@ function clientesView(usuario, clientesHistorico = []) {
               const nm = (c.nome || "").toLowerCase();
               const cid = (c.cidade || "").toLowerCase();
               const tel = (c.contato || "").toLowerCase();
+              const dataCad = formatarDataCadastro(c.criado_em).curta.toLowerCase();
               const statusMapa = (c.coordenadas && String(c.coordenadas).trim() !== "") ? "mapeado" : "nao mapeado não mapeado";
-              return nm.includes(termo) || cid.includes(termo) || tel.includes(termo) || statusMapa.includes(termo);
+              return nm.includes(termo) || cid.includes(termo) || tel.includes(termo) || dataCad.includes(termo) || statusMapa.includes(termo);
           });
 
           const totalRegistros = clientesFiltrados.length;
@@ -1028,7 +1045,7 @@ function clientesView(usuario, clientesHistorico = []) {
           if (itens.length === 0) {
               tbody.innerHTML = \`
                 <tr>
-                    <td colspan="5" class="text-center text-white-50 py-5">
+                    <td colspan="6" class="text-center text-white-50 py-5">
                         <i class="fa-solid fa-users-slash fa-2x opacity-25 mb-3 d-block"></i>
                         <span style="font-size: 0.8rem;">Nenhum cliente encontrado.</span>
                     </td>
@@ -1061,6 +1078,11 @@ function clientesView(usuario, clientesHistorico = []) {
                   ? '<span class="badge bg-info bg-opacity-25 text-info border border-info border-opacity-25 ms-2 flex-shrink-0" style="font-size: 0.6rem;" title="Possui arte cadastrada"><i class="fa-solid fa-image me-1"></i>Arte</span>'
                   : '';
 
+              const dataCadObj = formatarDataCadastro(c.criado_em);
+              const cadastroHtml = dataCadObj.curta
+                  ? \`<span class="text-white-50 text-nowrap" style="font-size: 0.76rem;" title="Cadastrado em \${escapeAttrFront(dataCadObj.completa)}"><i class="fa-regular fa-calendar me-1 text-accent opacity-75"></i>\${dataCadObj.curta}</span>\`
+                  : '<span class="text-white-50 opacity-50">-</span>';
+
               return \`
                 <tr class="cliente-row-filtro table-hover-row" data-bs-toggle="modal" data-bs-target="#editarClienteModal\${idxOriginal}" style="cursor: pointer;">
                     <td class="px-3">
@@ -1085,6 +1107,9 @@ function clientesView(usuario, clientesHistorico = []) {
                     </td>
                     <td class="px-3">
                         \${statusMapaHtml}
+                    </td>
+                    <td class="px-3">
+                        \${cadastroHtml}
                     </td>
                     <td class="text-end px-3">
                         <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger shadow-sm py-1 px-2" data-bs-toggle="modal" data-bs-target="#excluirClienteModal\${idxOriginal}" onclick="event.stopPropagation();" title="Excluir cliente">

@@ -423,16 +423,17 @@ async function garantirColunaAtualizadoEmClientes() {
             );
         }
 
+        if (!nomesCols.has("criado_em")) {
+            await db.promise().query(
+                "ALTER TABLE clientes_historico ADD COLUMN criado_em TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP"
+            );
+            nomesCols.add("criado_em");
+        }
+
         if (nomesCols.has("id")) {
             orderByClientesSql = "ORDER BY atualizado_em DESC, id DESC";
-        } else if (nomesCols.has("criado_em")) {
-            orderByClientesSql = "ORDER BY atualizado_em DESC, criado_em DESC";
-        } else if (nomesCols.has("data_criacao")) {
-            orderByClientesSql = "ORDER BY atualizado_em DESC, data_criacao DESC";
-        } else if (nomesCols.has("created_at")) {
-            orderByClientesSql = "ORDER BY atualizado_em DESC, created_at DESC";
         } else {
-            orderByClientesSql = "ORDER BY atualizado_em DESC, nome ASC";
+            orderByClientesSql = "ORDER BY atualizado_em DESC, criado_em DESC, nome ASC";
         }
 
         colunaAtualizadoEmClientesVerificada = true;
@@ -451,7 +452,7 @@ router.get("/clientes", async (req, res) => {
     try {
         const orderBySql = await garantirColunaAtualizadoEmClientes();
         const [clientesDB] = await db.promise().query(
-            `SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, logo, arte, atualizado_em
+            `SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, logo, arte, criado_em, atualizado_em
              FROM clientes_historico
              ${orderBySql}`
         );
@@ -472,7 +473,7 @@ router.get("/caderno-entregas/clientes/exportar-excel", async (req, res) => {
         const orderBySql = await garantirColunaAtualizadoEmClientes();
 
         const [clientes] = await db.promise().query(`
-            SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, arte, atualizado_em
+            SELECT nome, contato, contato_secundario, cidade, coordenadas, link_endereco, arte, criado_em, atualizado_em
             FROM clientes_historico
             ${orderBySql}
         `);
@@ -489,6 +490,7 @@ router.get("/caderno-entregas/clientes/exportar-excel", async (req, res) => {
             { header: "COORDENADAS", key: "coordenadas", width: 24 },
             { header: "LINK GOOGLE MAPS", key: "link_endereco", width: 42 },
             { header: "ARTE CADASTRADA", key: "arte", width: 18 },
+            { header: "DATA DE CADASTRO", key: "criado_em", width: 20 },
             { header: "ÚLTIMA ATUALIZAÇÃO", key: "atualizado_em", width: 22 }
         ];
 
@@ -501,6 +503,9 @@ router.get("/caderno-entregas/clientes/exportar-excel", async (req, res) => {
 
         (clientes || []).forEach((c) => {
             const mapeado = Boolean(c.coordenadas && String(c.coordenadas).trim() !== "");
+            const criadoFmt = c.criado_em
+                ? new Date(c.criado_em).toLocaleDateString("pt-BR")
+                : "-";
             const atualizadoFmt = c.atualizado_em
                 ? new Date(c.atualizado_em).toLocaleString("pt-BR")
                 : "-";
@@ -514,11 +519,13 @@ router.get("/caderno-entregas/clientes/exportar-excel", async (req, res) => {
                 coordenadas: c.coordenadas || "-",
                 link_endereco: c.link_endereco || "-",
                 arte: c.arte ? "Sim" : "Não",
+                criado_em: criadoFmt,
                 atualizado_em: atualizadoFmt
             });
 
             row.getCell("status_mapa").alignment = { horizontal: "center", vertical: "middle" };
             row.getCell("arte").alignment = { horizontal: "center", vertical: "middle" };
+            row.getCell("criado_em").alignment = { horizontal: "center", vertical: "middle" };
             row.getCell("atualizado_em").alignment = { horizontal: "center", vertical: "middle" };
         });
 

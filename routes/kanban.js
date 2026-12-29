@@ -36,23 +36,29 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
     }
 };
 
-// =========================================================================
-// BUSCAR CHAPAS DA TABELA INSUMOS DO STOCKLY
-// =========================================================================
 const mysql = require("mysql2");
-const STOCKLY_DB = process.env.STOCKLY_DB_NAME || process.env.STOCKLY_DB || "stockly_db";
+let stocklyPool = null;
 
-const stocklyPool = process.env.STOCKLY_DB_USER
-    ? mysql.createPool({
-          host: process.env.STOCKLY_DB_HOST || "127.0.0.1",
-          port: Number(process.env.STOCKLY_DB_PORT || 3306),
-          user: process.env.STOCKLY_DB_USER,
-          password: process.env.STOCKLY_DB_PASS || "",
-          database: STOCKLY_DB,
-          waitForConnections: true,
-          connectionLimit: 3
-      })
-    : db;
+const getStocklyPool = () => {
+    if (stocklyPool) return stocklyPool;
+    const stocklyDbName = process.env.STOCKLY_DB_NAME || process.env.STOCKLY_DB || "stockly_db";
+
+    if (process.env.STOCKLY_DB_USER) {
+        stocklyPool = mysql.createPool({
+            host: process.env.STOCKLY_DB_HOST || "127.0.0.1",
+            port: Number(process.env.STOCKLY_DB_PORT || 3306),
+            user: process.env.STOCKLY_DB_USER,
+            password: process.env.STOCKLY_DB_PASS || "",
+            database: stocklyDbName,
+            waitForConnections: true,
+            connectionLimit: 5,
+            allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === "true"
+        });
+        return stocklyPool;
+    }
+
+    return db;
+};
 
 const formatarLabelChapaStockly = (row) => {
     const modelo = String(row.modelo || "").trim();
@@ -72,8 +78,10 @@ const formatarLabelChapaStockly = (row) => {
 };
 
 const buscarChapasStockly = async () => {
+    const stocklyDbName = process.env.STOCKLY_DB_NAME || process.env.STOCKLY_DB || "stockly_db";
     try {
-        const [rows] = await db.promise().query(`
+        const pool = getStocklyPool();
+        const [rows] = await pool.promise().query(`
             SELECT DISTINCT
                 i.id,
                 i.modelo,
@@ -81,13 +89,13 @@ const buscarChapasStockly = async () => {
                 i.material,
                 i.chapa_modelos,
                 f.nome AS fornecedor
-            FROM \`${STOCKLY_DB}\`.insumos i
-            INNER JOIN \`${STOCKLY_DB}\`.categorias_insumo c
+            FROM \`${stocklyDbName}\`.insumos i
+            INNER JOIN \`${stocklyDbName}\`.categorias_insumo c
                 ON c.id = i.categoria_id
-            LEFT JOIN \`${STOCKLY_DB}\`.estoque_saldos es
+            LEFT JOIN \`${stocklyDbName}\`.estoque_saldos es
                 ON es.insumo_id = i.id
                AND es.fornecedor_id IS NOT NULL
-            LEFT JOIN \`${STOCKLY_DB}\`.fornecedores f
+            LEFT JOIN \`${stocklyDbName}\`.fornecedores f
                 ON f.id = es.fornecedor_id
                AND COALESCE(f.ativo, 1) = 1
             WHERE COALESCE(i.ativo, 1) = 1
@@ -124,7 +132,7 @@ const buscarChapasStockly = async () => {
             a.label.localeCompare(b.label, "pt-BR")
         );
     } catch (err) {
-        console.error(`Erro ao buscar chapas em ${STOCKLY_DB}.insumos:`, err.message);
+        console.error(`Erro ao buscar chapas em ${stocklyDbName}.insumos:`, err.message);
         return [];
     }
 };

@@ -342,6 +342,73 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           .modal-header-dark { background-color: #151515; border-bottom: 1px solid rgba(255,255,255,0.05); transition: background-color 0.3s ease, border-color 0.3s ease; }
           .modal-footer-dark { background-color: #151515; border-top: 1px solid rgba(255,255,255,0.05); transition: background-color 0.3s ease, border-color 0.3s ease; }
 
+          /* Animação ao abrir menus suspensos (compatível com Popper/fixed) */
+          @keyframes kanbanDropdownIn {
+              from {
+                  opacity: 0;
+                  scale: 0.95;
+                  translate: 0 -6px;
+              }
+              to {
+                  opacity: 1;
+                  scale: 1;
+                  translate: 0 0;
+              }
+          }
+          @keyframes kanbanDropdownInTop {
+              from {
+                  opacity: 0;
+                  scale: 0.95;
+                  translate: 0 6px;
+              }
+              to {
+                  opacity: 1;
+                  scale: 1;
+                  translate: 0 0;
+              }
+          }
+          .dropdown-menu.show {
+              transform-origin: top center;
+              animation: kanbanDropdownIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+          }
+          .dropdown-menu.show[data-popper-placement^="top"] {
+              transform-origin: bottom center;
+              animation: kanbanDropdownInTop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+          }
+          #searchResultsKanban:not(.d-none) {
+              animation: kanbanDropdownIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+          }
+
+          /* Animação de abertura dos cards e modais (leve, sem desfoque) */
+          .modal.fade .modal-dialog {
+              opacity: 0;
+              transform: translate3d(0, 18px, 0) scale(0.95);
+              transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease !important;
+          }
+          #modalCardDetalhes.fade .modal-dialog {
+              transform: translate3d(0, 22px, 0) scale(0.93);
+              transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease !important;
+          }
+          .modal.show .modal-dialog,
+          #modalCardDetalhes.show .modal-dialog {
+              opacity: 1;
+              transform: none;
+          }
+          .modal-backdrop.fade {
+              transition: opacity 0.2s linear;
+          }
+
+          @media (prefers-reduced-motion: reduce) {
+              .dropdown-menu.show,
+              #searchResultsKanban:not(.d-none),
+              .modal.fade .modal-dialog,
+              #modalCardDetalhes.fade .modal-dialog,
+              .modal-backdrop.fade {
+                  animation: none !important;
+                  transition: none !important;
+              }
+          }
+
           /* KANBAN BOARD & SNAPPING */
           .kanban-wrapper { flex: 1 1 auto; min-height: 0; overflow: hidden; position: relative; margin-top: 10px; z-index: 1; }
           /* Barra Superior do Kanban sem quebra/desalinhamento */
@@ -539,6 +606,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               font-size: max(0.56rem, calc(0.68rem * var(--kanban-zoom, 1))) !important;
           }
           .kanban-card:hover { box-shadow: 0 6px 12px rgba(0,0,0,0.3); background-color: #2d2d2d; }
+          .kanban-card:active:not(.sortable-chosen):not(.sortable-drag) { transform: scale(0.985); }
 
           /* Animação suave de entrada ao carregar o Kanban */
           @keyframes kanbanHeaderEnter {

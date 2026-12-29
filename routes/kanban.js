@@ -36,15 +36,97 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
     }
 };
 
+// =========================================================================
+// BUSCAR CHAPAS DA TABELA INSUMOS DO STOCKLY
+// =========================================================================
+const STOCKLY_DB = process.env.STOCKLY_DB || "stockly_db";
+
+const formatarLabelChapaStockly = (row) => {
+    const modelo = String(row.modelo || "").trim();
+    const material = String(row.material || "").trim();
+    const medida = String(row.medida || "").trim();
+    const fornecedor = String(row.fornecedor || "").trim();
+
+    const partes = [];
+    if (modelo) partes.push(modelo);
+    if (material && !modelo.toLowerCase().includes(material.toLowerCase())) partes.push(material);
+    if (medida && !modelo.toLowerCase().includes(medida.toLowerCase())) partes.push(medida);
+
+    const base = partes.join(" - ") || (row.id ? `Chapa #${row.id}` : "");
+    if (!base) return "";
+
+    return fornecedor ? `${base} (${fornecedor})` : base;
+};
+
+const buscarChapasStockly = async () => {
+    try {
+        const [rows] = await db.promise().query(`
+            SELECT DISTINCT
+                i.id,
+                i.modelo,
+                i.medida,
+                i.material,
+                i.chapa_modelos,
+                f.nome AS fornecedor
+            FROM \`${STOCKLY_DB}\`.insumos i
+            INNER JOIN \`${STOCKLY_DB}\`.categorias_insumo c
+                ON c.id = i.categoria_id
+            LEFT JOIN \`${STOCKLY_DB}\`.estoque_saldos es
+                ON es.insumo_id = i.id
+               AND es.fornecedor_id IS NOT NULL
+            LEFT JOIN \`${STOCKLY_DB}\`.fornecedores f
+                ON f.id = es.fornecedor_id
+               AND COALESCE(f.ativo, 1) = 1
+            WHERE COALESCE(i.ativo, 1) = 1
+              AND COALESCE(c.ativo, 1) = 1
+              AND (
+                  LOWER(COALESCE(c.slug, '')) LIKE '%chapa%'
+                  OR LOWER(COALESCE(c.nome, '')) LIKE '%chapa%'
+              )
+            ORDER BY i.modelo ASC, i.material ASC, i.medida ASC, f.nome ASC
+        `);
+
+        if (!Array.isArray(rows) || rows.length === 0) return [];
+
+        const insumosComFornecedor = new Set(
+            rows
+                .filter(r => r.fornecedor && String(r.fornecedor).trim() !== "")
+                .map(r => r.id)
+        );
+
+        const mapaUnicos = new Map();
+        rows.forEach(row => {
+            const temFornecedor = Boolean(row.fornecedor && String(row.fornecedor).trim() !== "");
+            if (!temFornecedor && insumosComFornecedor.has(row.id)) return;
+
+            const label = formatarLabelChapaStockly(row);
+            if (!label) return;
+            const chave = label.toLowerCase();
+            if (!mapaUnicos.has(chave)) {
+                mapaUnicos.set(chave, { id: row.id, label });
+            }
+        });
+
+        return Array.from(mapaUnicos.values()).sort((a, b) =>
+            a.label.localeCompare(b.label, "pt-BR")
+        );
+    } catch (err) {
+        console.error(`Erro ao buscar chapas em ${STOCKLY_DB}.insumos:`, err.message);
+        return [];
+    }
+};
+
 //------------------------------------------------------------------------------ROTAS PARA KANBAN------------------------------------------------------------------------------
 //LISTAR COLUNAS/CARDS E ETIQUETAS
-router.get("/kanban", isLogged, (req, res) => {
+router.get("/kanban", isLogged, async (req, res) => {
     const espaco_id = req.query.espaco_id;
     const user = req.session.user;
 
     if (!espaco_id) {
         return res.redirect("/espacos-trabalho");
     }
+
+    const listaChapas = await buscarChapasStockly();
 
     db.query("SELECT * FROM espacos_trabalho WHERE id = ?", [espaco_id], (err, espacosResult) => {
         if (err || espacosResult.length === 0) return res.redirect("/espacos-trabalho");
@@ -83,7 +165,7 @@ router.get("/kanban", isLogged, (req, res) => {
                     if (err) return res.status(500).send("Erro ao carregar colunas.");
 
                     if (colunas.length === 0) {
-                        return res.send(kanbanView(req.session.user, [], espacoAtual, [], listaColaboradores));
+                        return res.send(kanbanView(req.session.user, [], espacoAtual, [], listaColaboradores, listaChapas));
                     }
 
                     const idsColunas = colunas.map(c => c.id);
@@ -94,7 +176,7 @@ router.get("/kanban", isLogged, (req, res) => {
                         const idsCards = cards.map(c => c.id);
                         if (idsCards.length === 0) {
                             colunas.forEach(col => col.cards = []);
-                            return res.send(kanbanView(req.session.user, colunas, espacoAtual, [], listaColaboradores));
+                            return res.send(kanbanView(req.session.user, colunas, espacoAtual, [], listaColaboradores, listaChapas));
                         }
 
                         db.query("SELECT * FROM kanban_anexos WHERE card_id IN (?)", [idsCards], (errAnexos, anexos) => {
@@ -183,7 +265,7 @@ router.get("/kanban", isLogged, (req, res) => {
                                     db.query("DELETE FROM kanban_cards_etiquetas WHERE card_id IN (?)", [cardsParaDeletar], () => {});
                                 }
 
-                                res.send(kanbanView(req.session.user, colunas, espacoAtual, avisosExclusao, listaColaboradores));
+                                res.send(kanbanView(req.session.user, colunas, espacoAtual, avisosExclusao, listaColaboradores, listaChapas));
                                 });
                             });
                         });
@@ -294,7 +376,8 @@ router.post("/kanban/relatorio", isLogged, async (req, res) => {
                             return arr.map(p => {
                                 const op1 = userMap[p.op1] || '';
                                 const op2 = userMap[p.op2] || '';
-                                let text = `Qtd: ${p.qtd} | Mat: ${p.material} | Chapa: ${p.chapa}`;
+                                let text = `Qtd: ${p.qtd || 0} | Chapa: ${p.chapa || '-'}`;
+                                if (p.material) text += ` | Mat: ${p.material}`;
                                 if (op1) text += ` | Op1: ${op1}`;
                                 if (op2) text += ` | Op2: ${op2}`;
                                 return text;

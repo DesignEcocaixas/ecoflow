@@ -2,7 +2,7 @@
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent"); 
 
-function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban", etiquetas: [] }, avisosExclusao = [], colaboradores = []) {
+function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban", etiquetas: [] }, avisosExclusao = [], colaboradores = [], chapasStockly = []) {
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
   const menuHTML = menuLateral(user, "/espacos-trabalho");
   const termosHTML = termosComponent(usuario); 
@@ -30,6 +30,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
   const colunasJsonStr = escapeHtmlAttr(JSON.stringify(colunas));
   const etiquetasJsonStr = escapeHtmlAttr(JSON.stringify(espacoAtual.etiquetas || []));
   const colaboradoresJsonStr = escapeHtmlAttr(JSON.stringify(colaboradores.map(c => ({nome: c.nome, foto: c.foto}))));
+  const chapasJsonStr = escapeHtmlAttr(JSON.stringify(chapasStockly || []));
   
   const optionsOperadoresHtml = (colaboradores || []).filter(c => c.tipo_usuario === 'producao').map(c => `<option value="${c.id}">${escapeHtmlAttr(c.nome)}</option>`).join('');
 
@@ -1048,6 +1049,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
       <input type="hidden" id="kanban-data-input" value="${colunasJsonStr}">
       <input type="hidden" id="etiquetas-data-input" value="${etiquetasJsonStr}">
       <input type="hidden" id="colaboradores-data-input" value="${colaboradoresJsonStr}">
+      <input type="hidden" id="chapas-data-input" value="${chapasJsonStr}">
       <input type="file" id="globalFileInput" multiple style="display: none;" onchange="handleUploadDireto(this)">
 
       <div class="sidebar d-none d-md-flex">
@@ -2177,6 +2179,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           };
 
           const optionsOperadoresHtml = \`${optionsOperadoresHtml}\`;
+          const chapasStocklyDados = JSON.parse(document.getElementById('chapas-data-input').value || '[]');
+          const optionsChapasHtml = chapasStocklyDados
+              .map(c => '<option value="' + window.escapeHtmlAttr(c.label) + '">' + window.escapeHtmlAttr(c.label) + '</option>')
+              .join('');
 
           function hexToRgba(hex, alpha) {
               const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
@@ -3176,25 +3182,31 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       <label class="text-white-50 fw-bold mb-1" style="font-size: 0.65rem;">Qtd</label>
                       <input type="number" class="form-control form-control-sm bg-custom-darker border-custom text-white perca-qtd" onchange="salvarTextosModal()" min="1" placeholder="0">
                   </div>
-                  <div class="col-4 col-md-2">
-                      <label class="text-white-50 fw-bold mb-1" style="font-size: 0.65rem;">Material</label>
-                      <select class="form-select form-select-sm bg-custom-darker border-custom text-white perca-material" onchange="salvarTextosModal()">
-                          <option value="Pardo">Pardo</option>
-                          <option value="Branco">Branco</option>
+                  <div class="col-8 col-md-4 pe-4">
+                      <label class="text-white-50 fw-bold mb-1" style="font-size: 0.65rem;">Chapas</label>
+                      <select class="form-select form-select-sm bg-custom-darker border-custom text-white perca-chapa" onchange="salvarTextosModal()">
+                          <option value="">Selecione a chapa...</option>
+                          \${optionsChapasHtml}
                       </select>
-                  </div>
-                  <div class="col-4 col-md-2 flex-grow-1 pe-4">
-                      <label class="text-white-50 fw-bold mb-1" style="font-size: 0.65rem;">Chapa</label>
-                      <input type="text" class="form-control form-control-sm bg-custom-darker border-custom text-white perca-chapa" onchange="salvarTextosModal()" placeholder="Ref">
                   </div>
                   <button type="button" class="btn btn-sm btn-danger position-absolute shadow-sm" style="width: 22px; height: 22px; top: 18px; right: 0; border-radius: 50%; padding: 0; z-index: 10; font-size: 0.65rem;" onclick="this.closest('.perca-row').remove(); salvarTextosModal();" title="Remover"><i class="ph-bold ph-x"></i></button>
               \`;
 
-              if(dados.op1) div.querySelector('.perca-op1').value = dados.op1;
-              if(dados.op2) div.querySelector('.perca-op2').value = dados.op2;
-              if(dados.qtd) div.querySelector('.perca-qtd').value = dados.qtd;
-              if(dados.material) div.querySelector('.perca-material').value = dados.material;
-              if(dados.chapa) div.querySelector('.perca-chapa').value = dados.chapa;
+              if (dados.op1) div.querySelector('.perca-op1').value = dados.op1;
+              if (dados.op2) div.querySelector('.perca-op2').value = dados.op2;
+              if (dados.qtd) div.querySelector('.perca-qtd').value = dados.qtd;
+
+              if (dados.chapa) {
+                  const selectChapa = div.querySelector('.perca-chapa');
+                  const existeOpcao = Array.from(selectChapa.options).some(opt => opt.value === dados.chapa);
+                  if (!existeOpcao) {
+                      const optLegado = document.createElement('option');
+                      optLegado.value = dados.chapa;
+                      optLegado.textContent = dados.material ? (dados.chapa + ' (' + dados.material + ')') : dados.chapa;
+                      selectChapa.appendChild(optLegado);
+                  }
+                  selectChapa.value = dados.chapa;
+              }
 
               container.appendChild(div);
           };
@@ -3800,7 +3812,6 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                               op1: row.querySelector('.perca-op1').value,
                               op2: row.querySelector('.perca-op2').value,
                               qtd: row.querySelector('.perca-qtd').value,
-                              material: row.querySelector('.perca-material').value,
                               chapa: row.querySelector('.perca-chapa').value
                           });
                       });

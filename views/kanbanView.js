@@ -575,11 +575,13 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               animation: kanbanBgFadeIn 0.6s ease both;
           }
 
-          /* Avatares de usuários que alteraram o card (lado oposto das etiquetas) */
+         /* Avatares de usuários que alteraram o card (lado oposto das etiquetas) */
           .card-editors-avatars {
               display: inline-flex;
               align-items: center;
               flex-shrink: 0;
+              position: relative;
+              isolation: isolate;
           }
           .card-editor-avatar {
               width: max(18px, calc(22px * var(--kanban-zoom, 1)));
@@ -3389,7 +3391,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
 
                   colDiv.innerHTML = \`
                       <div class="kanban-header d-flex align-items-center justify-content-between" style="--col-color: \${corColuna}; --col-header-bg: \${bgHeader};">
-                          <div class="d-flex align-items-center gap-2 w-100 overflow-hidden position-relative" style="z-index: 1;">
+                          <div class="d-flex align-items-center gap-2 w-100 overflow-hidden position-relative">
                               \${dropdownCores}
                               \${titleEditable}
                               \${dropdownConfigColuna}

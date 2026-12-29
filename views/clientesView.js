@@ -747,12 +747,27 @@ function clientesView(usuario, clientesHistorico = []) {
     ${modalVisualizarImagemHTML}
     ${termosHTML}
 
+    <script type="application/json" id="dadosClientesJson">${dadosClientesJSON}</script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
       let isSubmitting = false;
-      const todosClientesDB = ${dadosClientesJSON};
+      let todosClientesDB = [];
       let paginaAtual = 1;
       const limitePorPagina = 14;
+
+      function carregarClientesDoDom(docRef) {
+          const alvo = docRef || document;
+          const jsonEl = alvo.getElementById('dadosClientesJson');
+          if (!jsonEl) return false;
+          try {
+              todosClientesDB = JSON.parse(jsonEl.textContent || '[]');
+              return true;
+          } catch (e) {
+              console.error('Erro ao ler JSON de clientes:', e);
+              return false;
+          }
+      }
+      carregarClientesDoDom(document);
 
       function escapeHtmlFront(str) {
           return String(str || '')
@@ -961,6 +976,8 @@ function clientesView(usuario, clientesHistorico = []) {
                   timerEl.offsetHeight;
                   timerEl.style.animation = 'shrinkToast 5s linear forwards';
               }
+              const oldInstance = bootstrap.Toast.getInstance(toastEl);
+              if (oldInstance) oldInstance.dispose();
               new bootstrap.Toast(toastEl, { autohide: true, delay: 5000 }).show();
           }
       }
@@ -1164,6 +1181,68 @@ function clientesView(usuario, clientesHistorico = []) {
           }
       }
 
+      function atualizarTelaClientesAjax(html, form, titleMsg, manterPagina) {
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+
+          // 1. Atualiza o array em memória com a lista já reordenada pelo banco
+          carregarClientesDoDom(doc);
+          const novoJsonEl = doc.getElementById('dadosClientesJson');
+          const atualJsonEl = document.getElementById('dadosClientesJson');
+          if (novoJsonEl && atualJsonEl) {
+              atualJsonEl.textContent = novoJsonEl.textContent;
+          }
+
+          // 2. Atualiza os contadores do Hero sem mexer no scroll ou parallax
+          const novaMetaBar = doc.querySelector('.hero-meta-bar');
+          const atualMetaBar = document.querySelector('.hero-meta-bar');
+          if (novaMetaBar && atualMetaBar) {
+              atualMetaBar.innerHTML = novaMetaBar.innerHTML;
+          }
+
+          // 3. Substitui apenas os modais dinâmicos de edição/exclusão
+          const staticModals = [
+              'novoClienteModal',
+              'migracaoModal',
+              'modalVisualizarImagem',
+              'sidebarMenu',
+              'modalFotoPerfil',
+              'modalMeuPerfil',
+              'modalTermos'
+          ];
+          document.querySelectorAll('.modal').forEach(m => {
+              if (!staticModals.includes(m.id)) m.remove();
+          });
+          doc.querySelectorAll('.modal').forEach(m => {
+              if (!staticModals.includes(m.id)) document.body.appendChild(m.cloneNode(true));
+          });
+
+          // 4. Limpa o formulário de Novo Cliente quando ele for o enviado
+          if (form && form.closest('#novoClienteModal')) {
+              form.reset();
+              const imgLogo = document.getElementById('previewLogoNovo');
+              if (imgLogo) {
+                  imgLogo.src = 'https://ui-avatars.com/api/?name=Novo+Cliente&background=1f1f1f&color=08c068';
+              }
+              const imgArte = document.getElementById('previewArteNovo');
+              const phArte = document.getElementById('placeholderArteNovo');
+              const btnExp = document.getElementById('btnExpandirArteNovo');
+              if (imgArte) {
+                  imgArte.src = '';
+                  imgArte.style.maxHeight = '160px';
+                  imgArte.classList.add('d-none');
+              }
+              if (phArte) phArte.classList.remove('d-none');
+              if (btnExp) {
+                  btnExp.classList.add('d-none');
+                  btnExp.innerHTML = '<i class="fa-solid fa-chevron-down me-1"></i> Expandir';
+              }
+          }
+
+          // 5. Re-renderiza a tabela e paginação preservando a busca ativa
+          filtrarClientesPaginado(manterPagina ? paginaAtual : 1);
+          mostrarToast('sucesso', 'Concluído!', titleMsg || 'Operação concluída com sucesso.');
+      }
+
       async function prepararSubmissaoArquivos(event, form, titleMsg) {
           event.preventDefault();
           if (!form.checkValidity()) { form.reportValidity(); return; }
@@ -1190,14 +1269,15 @@ function clientesView(usuario, clientesHistorico = []) {
               });
 
               if (response.ok) {
-                  window.location.href = "/clientes?sucessoCliente=1";
+                  const html = await response.text();
+                  atualizarTelaClientesAjax(html, form, titleMsg, false);
               } else {
                   mostrarToast('erro', 'Erro', 'Falha ao salvar os dados ou arte do cliente.');
-                  isSubmitting = false;
-                  ocultarSkeletonGlobais();
               }
           } catch (err) {
+              console.error(err);
               mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua internet e tente novamente.');
+          } finally {
               isSubmitting = false;
               ocultarSkeletonGlobais();
           }
@@ -1231,14 +1311,15 @@ function clientesView(usuario, clientesHistorico = []) {
               });
 
               if (response.ok) {
-                  window.location.href = "/clientes?sucessoCliente=1";
+                  const html = await response.text();
+                  atualizarTelaClientesAjax(html, form, titleMsg, true);
               } else {
                   mostrarToast('erro', 'Erro', 'Não foi possível concluir a exclusão no servidor.');
-                  isSubmitting = false;
-                  ocultarSkeletonGlobais();
               }
           } catch (err) {
+              console.error(err);
               mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua internet e tente novamente.');
+          } finally {
               isSubmitting = false;
               ocultarSkeletonGlobais();
           }

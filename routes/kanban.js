@@ -39,7 +39,20 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
 // =========================================================================
 // BUSCAR CHAPAS DA TABELA INSUMOS DO STOCKLY
 // =========================================================================
-const STOCKLY_DB = process.env.STOCKLY_DB || "stockly_db";
+const mysql = require("mysql2");
+const STOCKLY_DB = process.env.STOCKLY_DB_NAME || process.env.STOCKLY_DB || "stockly_db";
+
+const stocklyPool = process.env.STOCKLY_DB_USER
+    ? mysql.createPool({
+          host: process.env.STOCKLY_DB_HOST || "127.0.0.1",
+          port: Number(process.env.STOCKLY_DB_PORT || 3306),
+          user: process.env.STOCKLY_DB_USER,
+          password: process.env.STOCKLY_DB_PASS || "",
+          database: STOCKLY_DB,
+          waitForConnections: true,
+          connectionLimit: 3
+      })
+    : db;
 
 const formatarLabelChapaStockly = (row) => {
     const modelo = String(row.modelo || "").trim();

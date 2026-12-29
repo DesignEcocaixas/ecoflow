@@ -31,6 +31,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
   const etiquetasJsonStr = escapeHtmlAttr(JSON.stringify(espacoAtual.etiquetas || []));
   const colaboradoresJsonStr = escapeHtmlAttr(JSON.stringify(colaboradores.map(c => ({nome: c.nome, foto: c.foto}))));
   const chapasJsonStr = escapeHtmlAttr(JSON.stringify(chapasStockly || []));
+  const automacoesJsonStr = escapeHtmlAttr(JSON.stringify(espacoAtual.automacoes || {}));
   
   const optionsOperadoresHtml = (colaboradores || []).filter(c => c.tipo_usuario === 'producao').map(c => `<option value="${c.id}">${escapeHtmlAttr(c.nome)}</option>`).join('');
 
@@ -250,6 +251,53 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               <div class="modal-footer modal-footer-dark border-custom d-flex flex-nowrap">
                   <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
                   <button type="submit" class="btn btn-sm btn-primary text-dark fw-bold w-100 shadow-sm"><i class="ph-fill ph-floppy-disk me-1"></i> Salvar Regras</button>
+              </div>
+          </form>
+      </div>
+  </div>
+  `;
+
+  // Modal: Automações do Workspace
+  // Modal: Automações do Workspace
+  const modalAutomacoesHtml = `
+  <div class="modal fade" id="modalAutomacoesKanban" tabindex="-1" data-bs-backdrop="static">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 560px;">
+          <form id="formAutomacoesKanban" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="window.salvarAutomacoesWorkspace(event)">
+              <div class="modal-header modal-header-dark border-custom py-3">
+                  <h6 class="modal-title fw-bold text-white" style="font-size: 0.92rem;">
+                      <i class="ph-fill ph-lightning text-warning me-2"></i> Automações do Workspace
+                  </h6>
+                  <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+              </div>
+              <div class="modal-body p-3 bg-custom-dark text-white">
+                  <p class="text-white-50 mb-3" style="font-size: 0.78rem; line-height: 1.4;">
+                      Escolha uma automação abaixo e clique em <strong>Adicionar</strong>. As regras salvas rodam automaticamente para todos neste workspace.
+                  </p>
+
+                  <div class="p-2 border border-custom rounded bg-custom-darker shadow-sm mb-3">
+                      <label class="form-label text-white-50 fw-bold mb-1" style="font-size: 0.72rem;">Nova automação</label>
+                      <div class="d-flex gap-2">
+                          <select id="selectTipoNovaAutomacao" class="form-select form-select-sm bg-custom-dark border-custom text-white">
+                              <option value="concluir_ao_mover">Concluir card automaticamente ao mover para coluna(s)</option>
+                              <option value="reabrir_ao_sair">Reabrir card concluído ao sair da(s) coluna(s) de conclusão</option>
+                              <option value="mover_ao_concluir">Mover card para uma coluna ao marcar como concluído</option>
+                              <option value="etiqueta_ao_mover">Aplicar etiqueta ao mover card para uma coluna</option>
+                              <option value="prioridade_ao_mover">Alterar prioridade ao mover card para uma coluna</option>
+                              <option value="prioridade_alta_prazo">Elevar para prioridade Alta pelo prazo</option>
+                          </select>
+                          <button type="button" class="btn btn-sm btn-primary text-dark fw-bold flex-shrink-0 px-3" onclick="window.adicionarRegraAutomacao()">
+                              <i class="ph-bold ph-plus me-1"></i> Adicionar
+                          </button>
+                      </div>
+                  </div>
+
+                  <div id="listaRegrasAutomacao" class="d-flex flex-column gap-2"></div>
+              </div>
+              <div class="modal-footer modal-footer-dark border-custom d-flex flex-nowrap py-2">
+                  <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
+                  <button type="submit" id="btnSalvarAutomacoes" class="btn btn-sm btn-primary text-dark fw-bold w-100 shadow-sm">
+                      <i class="ph-fill ph-floppy-disk me-1"></i> Salvar Automações
+                  </button>
               </div>
           </form>
       </div>
@@ -1120,6 +1168,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
       <input type="hidden" id="etiquetas-data-input" value="${etiquetasJsonStr}">
       <input type="hidden" id="colaboradores-data-input" value="${colaboradoresJsonStr}">
       <input type="hidden" id="chapas-data-input" value="${chapasJsonStr}">
+      <input type="hidden" id="automacoes-data-input" value="${automacoesJsonStr}">
       <input type="file" id="globalFileInput" multiple style="display: none;" onchange="handleUploadDireto(this)">
 
       <div class="sidebar d-none d-md-flex">
@@ -1251,6 +1300,11 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                       </ul>
                   </div>
                   
+                  <button id="btn-tour-automacoes" class="btn btn-sm btn-outline-secondary text-white border-custom shadow-sm px-2 flex-shrink-0 gap-1" type="button" onclick="window.abrirModalAutomacoes()" title="Automações do Workspace">
+                      <i class="ph-bold ph-lightning text-warning"></i>
+                      <span id="badgeAutomacoesAtivas" class="badge rounded-pill bg-warning text-dark" style="font-size: 0.6rem; padding: 2px 5px; display: none;">0</span>
+                  </button>
+
                   <button id="btn-tour-coluna" class="btn btn-sm btn-primary fw-bold shadow-sm text-dark px-2 flex-shrink-0" data-bs-toggle="modal" data-bs-target="#modalNovaColuna" title="Nova Coluna">
                       <i class="ph-bold ph-plus"></i>
                   </button>
@@ -1267,6 +1321,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
       ${modalFiltrosOrdenacaoHtml}
       ${modalExportacaoRelatorioHtml}
       ${modalExclusaoColunaHtml}
+      ${modalAutomacoesHtml}
 
       <div class="modal fade" id="modalGerenciarEtiquetas" tabindex="-1">
           <div class="modal-dialog modal-dialog-centered modal-sm">
@@ -1676,6 +1731,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   { id: 'btn-tour-zoom', title: 'Zoom das Colunas', content: 'Reduza o tamanho das colunas para visualizar mais etapas do quadro ao mesmo tempo, ou clique na porcentagem para voltar a 100%.', placement: 'bottom' },
                   { id: 'btn-tour-tags', title: 'Gestão de Etiquetas', content: 'Crie etiquetas coloridas para classificar visualmente as tarefas.', placement: 'bottom' },
                   { id: 'btn-tour-config', title: 'Configurações do Quadro', content: 'Ajuste o tema, regras de exclusão, filtros, exportação e papel de parede.', placement: 'bottom' },
+                  { id: 'btn-tour-automacoes', title: 'Automações do Workspace', content: 'Configure regras automáticas para concluir, reabrir, mover, etiquetar ou priorizar cards.', placement: 'bottom' },
                   { id: 'btn-tour-coluna', title: 'Nova Coluna', content: 'Crie uma nova coluna/etapa para o fluxo de trabalho.', placement: 'bottom' }
               ];
 
@@ -1782,9 +1838,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           let colunasDados = JSON.parse(document.getElementById('kanban-data-input').value);
           let etiquetasDados = JSON.parse(document.getElementById('etiquetas-data-input').value || '[]');
           const colabCache = JSON.parse(document.getElementById('colaboradores-data-input').value || '[]');
+          let automacoesWorkspace = JSON.parse(document.getElementById('automacoes-data-input').value || '{}');
           
           const paletaBase = ${JSON.stringify(paletaCores)};
-          let modalNovaColunaObj, modalVerImagemObj, modalDeletarCardObj, modalDeletarColunaObj, modalCardDetalhesObj, modalDeletarAnexoObj, modalGerenciarEtiquetasObj;
+          let modalNovaColunaObj, modalVerImagemObj, modalDeletarCardObj, modalDeletarColunaObj, modalCardDetalhesObj, modalDeletarAnexoObj, modalGerenciarEtiquetasObj, modalAutomacoesObj;
           let cardAbertoId = null;
 
           window.ultimoCardCriadoPorMim = 0;
@@ -2468,6 +2525,8 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               modalCardDetalhesObj = new bootstrap.Modal(document.getElementById('modalCardDetalhes'));
               modalDeletarAnexoObj = new bootstrap.Modal(document.getElementById('modalDeletarAnexo'));
               modalGerenciarEtiquetasObj = new bootstrap.Modal(document.getElementById('modalGerenciarEtiquetas'));
+              modalAutomacoesObj = new bootstrap.Modal(document.getElementById('modalAutomacoesKanban'));
+              atualizarBadgeAutomacoes();
               
               mostrarSkeletonGlobais();
               setTimeout(() => {
@@ -2733,6 +2792,460 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               }
           };
 
+          // ==========================================
+          // AUTOMAÇÕES DO WORKSPACE (CONSTRUTOR E MOTOR)
+          // ==========================================
+          let regrasAutomacaoEditando = [];
+
+          const META_TIPOS_AUTOMACAO = {
+              concluir_ao_mover: {
+                  titulo: 'Concluir ao mover para coluna(s)',
+                  icone: 'ph-fill ph-check-circle text-success',
+                  desc: 'Selecione uma ou mais colunas. Quando o card chegar em qualquer uma delas, será concluído automaticamente.'
+              },
+              reabrir_ao_sair: {
+                  titulo: 'Reabrir ao sair da conclusão',
+                  icone: 'ph-fill ph-arrow-counter-clockwise text-info',
+                  desc: 'Se um card concluído for movido para fora das colunas de conclusão, ele volta a ficar pendente.'
+              },
+              mover_ao_concluir: {
+                  titulo: 'Mover ao marcar como concluído',
+                  icone: 'ph-fill ph-paper-plane-right text-accent',
+                  desc: 'Envia o card automaticamente para a coluna escolhida ao marcar o checkbox de concluído.'
+              },
+              etiqueta_ao_mover: {
+                  titulo: 'Aplicar etiqueta ao entrar na coluna',
+                  icone: 'ph-fill ph-tag text-primary',
+                  desc: 'Adiciona automaticamente a etiqueta escolhida quando o card entrar na etapa.'
+              },
+              prioridade_ao_mover: {
+                  titulo: 'Alterar prioridade ao entrar na coluna',
+                  icone: 'ph-fill ph-flag text-danger',
+                  desc: 'Define a prioridade do card automaticamente ao entrar na coluna selecionada.'
+              },
+              prioridade_alta_prazo: {
+                  titulo: 'Elevar para prioridade Alta pelo prazo',
+                  icone: 'ph-fill ph-alarm text-warning',
+                  desc: 'Destaca cards pendentes no topo da coluna quando o prazo atingir o limite.'
+              }
+          };
+
+          function obterRegrasAtivasWorkspace() {
+              const lista = (automacoesWorkspace && Array.isArray(automacoesWorkspace.regras))
+                  ? automacoesWorkspace.regras
+                  : [];
+              return lista.filter(r => r && r.ativo !== false);
+          }
+
+          function atualizarBadgeAutomacoes() {
+              const badge = document.getElementById('badgeAutomacoesAtivas');
+              if (!badge) return;
+              const totalAtivas = obterRegrasAtivasWorkspace().length;
+              badge.textContent = String(totalAtivas);
+              badge.style.display = totalAtivas > 0 ? 'inline-block' : 'none';
+          }
+
+          function criarRegraPadrao(tipo) {
+              const id = 'regra_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+              if (tipo === 'concluir_ao_mover') return { id, tipo, ativo: true, colunas: [] };
+              if (tipo === 'reabrir_ao_sair') return { id, tipo, ativo: true };
+              if (tipo === 'mover_ao_concluir') return { id, tipo, ativo: true, colunaId: '' };
+              if (tipo === 'etiqueta_ao_mover') return { id, tipo, ativo: true, colunaId: '', etiquetaId: '' };
+              if (tipo === 'prioridade_ao_mover') return { id, tipo, ativo: true, colunaId: '', prioridade: 'alta' };
+              return { id, tipo: 'prioridade_alta_prazo', ativo: true, modo: 'vencido' };
+          }
+
+          window.renderizarRegrasAutomacao = function() {
+              const container = document.getElementById('listaRegrasAutomacao');
+              if (!container) return;
+
+              if (!regrasAutomacaoEditando || regrasAutomacaoEditando.length === 0) {
+                  container.innerHTML =
+                      '<div class="text-center text-white-50 p-4 border border-custom rounded bg-custom-darker" style="font-size: 0.78rem;">' +
+                          '<i class="ph-bold ph-lightning text-warning d-block mb-2" style="font-size: 1.5rem; opacity: 0.7;"></i>' +
+                          'Nenhuma automação configurada neste workspace.<br>Selecione um tipo acima e clique em <strong>Adicionar</strong>.' +
+                      '</div>';
+                  return;
+              }
+
+              const gerarOptionsColunas = (selecionada) => {
+                  let html = '<option value="">Selecione uma coluna...</option>';
+                  (colunasDados || []).forEach(c => {
+                      const sel = String(c.id) === String(selecionada) ? ' selected' : '';
+                      html += '<option value="' + c.id + '"' + sel + '>' + window.escapeHtmlAttr(c.titulo) + '</option>';
+                  });
+                  return html;
+              };
+
+              const gerarOptionsEtiquetas = (selecionada) => {
+                  if (!etiquetasDados || etiquetasDados.length === 0) {
+                      return '<option value="">Nenhuma etiqueta criada</option>';
+                  }
+                  let html = '<option value="">Selecione uma etiqueta...</option>';
+                  etiquetasDados.forEach(e => {
+                      const sel = String(e.id) === String(selecionada) ? ' selected' : '';
+                      html += '<option value="' + e.id + '"' + sel + '>' + window.escapeHtmlAttr(e.nome) + '</option>';
+                  });
+                  return html;
+              };
+
+              container.innerHTML = regrasAutomacaoEditando.map((regra, idx) => {
+                  const meta = META_TIPOS_AUTOMACAO[regra.tipo] || { titulo: regra.tipo, icone: 'ph-bold ph-lightning', desc: '' };
+                  const disabledAttr = regra.ativo ? '' : ' disabled';
+                  let corpoHtml = '';
+
+                  if (regra.tipo === 'concluir_ao_mover') {
+                      const colsSelecionadas = Array.isArray(regra.colunas) ? regra.colunas.map(String) : [];
+                      if (!colunasDados || colunasDados.length === 0) {
+                          corpoHtml = '<div class="text-white-50 small">Nenhuma coluna cadastrada.</div>';
+                      } else {
+                          const checkboxes = colunasDados.map(c => {
+                              const checked = colsSelecionadas.includes(String(c.id)) ? ' checked' : '';
+                              return '<label class="form-check cursor-pointer m-0 px-2 py-1 border border-custom rounded bg-custom-dark d-flex align-items-center gap-2 hover-bg-custom" style="font-size: 0.76rem;">' +
+                                  '<input class="form-check-input m-0" type="checkbox"' + checked + disabledAttr +
+                                  ' onchange="window.toggleColunaRegraAutomacao(' + idx + ', \\'' + c.id + '\\', this.checked)">' +
+                                  '<span class="rounded flex-shrink-0" style="width: 10px; height: 10px; background-color: ' + (c.cor || '#08c068') + ';"></span>' +
+                                  '<span class="text-white text-truncate">' + window.escapeHtmlAttr(c.titulo) + '</span>' +
+                              '</label>';
+                          }).join('');
+                          corpoHtml =
+                              '<div class="d-flex justify-content-between align-items-center mb-1">' +
+                                  '<span class="text-white-50" style="font-size: 0.68rem;">Colunas que concluem o card:</span>' +
+                                  '<span class="badge bg-custom-dark border border-custom text-accent" style="font-size: 0.65rem;">' + colsSelecionadas.length + ' selecionada(s)</span>' +
+                              '</div>' +
+                              '<div class="d-flex flex-column gap-1" style="max-height: 145px; overflow-y: auto;">' + checkboxes + '</div>';
+                      }
+                  } else if (regra.tipo === 'mover_ao_concluir') {
+                      corpoHtml =
+                          '<label class="form-label text-white-50 mb-1" style="font-size: 0.68rem;">Coluna de destino:</label>' +
+                          '<select class="form-select form-select-sm bg-custom-dark border-custom text-white"' + disabledAttr +
+                          ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'colunaId\\', this.value)">' +
+                              gerarOptionsColunas(regra.colunaId) +
+                          '</select>';
+                  } else if (regra.tipo === 'etiqueta_ao_mover') {
+                      corpoHtml =
+                          '<div class="row g-2">' +
+                              '<div class="col-6">' +
+                                  '<label class="form-label text-white-50 mb-1" style="font-size: 0.68rem;">Quando entrar em:</label>' +
+                                  '<select class="form-select form-select-sm bg-custom-dark border-custom text-white"' + disabledAttr +
+                                  ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'colunaId\\', this.value)">' +
+                                      gerarOptionsColunas(regra.colunaId) +
+                                  '</select>' +
+                              '</div>' +
+                              '<div class="col-6">' +
+                                  '<label class="form-label text-white-50 mb-1" style="font-size: 0.68rem;">Aplicar etiqueta:</label>' +
+                                  '<select class="form-select form-select-sm bg-custom-dark border-custom text-white"' + disabledAttr +
+                                  ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'etiquetaId\\', this.value)">' +
+                                      gerarOptionsEtiquetas(regra.etiquetaId) +
+                                  '</select>' +
+                              '</div>' +
+                          '</div>';
+                  } else if (regra.tipo === 'prioridade_ao_mover') {
+                      corpoHtml =
+                          '<div class="row g-2">' +
+                              '<div class="col-7">' +
+                                  '<label class="form-label text-white-50 mb-1" style="font-size: 0.68rem;">Quando entrar em:</label>' +
+                                  '<select class="form-select form-select-sm bg-custom-dark border-custom text-white"' + disabledAttr +
+                                  ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'colunaId\\', this.value)">' +
+                                      gerarOptionsColunas(regra.colunaId) +
+                                  '</select>' +
+                              '</div>' +
+                              '<div class="col-5">' +
+                                  '<label class="form-label text-white-50 mb-1" style="font-size: 0.68rem;">Definir como:</label>' +
+                                  '<select class="form-select form-select-sm bg-custom-dark border-custom text-white"' + disabledAttr +
+                                  ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'prioridade\\', this.value)">' +
+                                      '<option value="alta"' + (regra.prioridade === 'alta' ? ' selected' : '') + '>Alta</option>' +
+                                      '<option value="normal"' + (regra.prioridade === 'normal' ? ' selected' : '') + '>Normal</option>' +
+                                      '<option value="baixa"' + (regra.prioridade === 'baixa' ? ' selected' : '') + '>Baixa</option>' +
+                                  '</select>' +
+                              '</div>' +
+                          '</div>';
+                  } else if (regra.tipo === 'prioridade_alta_prazo') {
+                      corpoHtml =
+                          '<select class="form-select form-select-sm bg-custom-dark border-custom text-white"' + disabledAttr +
+                          ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'modo\\', this.value)">' +
+                              '<option value="vencido"' + (regra.modo !== 'hoje' ? ' selected' : '') + '>Apenas quando o prazo já estiver vencido</option>' +
+                              '<option value="hoje"' + (regra.modo === 'hoje' ? ' selected' : '') + '>Quando vencer hoje ou já estiver vencido</option>' +
+                          '</select>';
+                  }
+
+                  return '<div class="p-3 border border-custom rounded bg-custom-darker shadow-sm" style="' + (regra.ativo ? '' : 'opacity: 0.6;') + '">' +
+                      '<div class="d-flex align-items-center justify-content-between gap-2 mb-1">' +
+                          '<div class="form-check form-switch mb-0 d-flex align-items-center gap-2" style="padding-left: 0;">' +
+                              '<input class="form-check-input cursor-pointer m-0" type="checkbox"' + (regra.ativo ? ' checked' : '') +
+                              ' onchange="window.atualizarCampoRegraAutomacao(' + idx + ', \\'ativo\\', this.checked); window.renderizarRegrasAutomacao();" style="width: 32px; height: 16px;">' +
+                              '<span class="text-white fw-semibold" style="font-size: 0.82rem;"><i class="' + meta.icone + ' me-1"></i>' + meta.titulo + '</span>' +
+                          '</div>' +
+                          '<button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none" onclick="window.removerRegraAutomacao(' + idx + ')" title="Remover automação">' +
+                              '<i class="ph-bold ph-trash" style="font-size: 0.95rem;"></i>' +
+                          '</button>' +
+                      '</div>' +
+                      '<p class="text-white-50 mb-2" style="font-size: 0.72rem;">' + meta.desc + '</p>' +
+                      corpoHtml +
+                  '</div>';
+              }).join('');
+          };
+
+          window.adicionarRegraAutomacao = function() {
+              const sel = document.getElementById('selectTipoNovaAutomacao');
+              const tipo = sel ? sel.value : 'concluir_ao_mover';
+
+              if ((tipo === 'reabrir_ao_sair' || tipo === 'mover_ao_concluir' || tipo === 'prioridade_alta_prazo') &&
+                  regrasAutomacaoEditando.some(r => r.tipo === tipo)) {
+                  return mostrarToast('erro', 'Já adicionada', 'Essa automação já está na lista abaixo.');
+              }
+
+              regrasAutomacaoEditando.push(criarRegraPadrao(tipo));
+              window.renderizarRegrasAutomacao();
+          };
+
+          window.atualizarCampoRegraAutomacao = function(idx, campo, valor) {
+              if (!regrasAutomacaoEditando[idx]) return;
+              regrasAutomacaoEditando[idx][campo] = valor;
+          };
+
+          window.toggleColunaRegraAutomacao = function(idx, colId, marcada) {
+              const regra = regrasAutomacaoEditando[idx];
+              if (!regra) return;
+              if (!Array.isArray(regra.colunas)) regra.colunas = [];
+              const idStr = String(colId);
+              if (marcada) {
+                  if (!regra.colunas.includes(idStr)) regra.colunas.push(idStr);
+              } else {
+                  regra.colunas = regra.colunas.filter(c => String(c) !== idStr);
+              }
+              window.renderizarRegrasAutomacao();
+          };
+
+          window.removerRegraAutomacao = function(idx) {
+              regrasAutomacaoEditando.splice(idx, 1);
+              window.renderizarRegrasAutomacao();
+          };
+
+          window.abrirModalAutomacoes = function() {
+              const atuais = (automacoesWorkspace && Array.isArray(automacoesWorkspace.regras))
+                  ? automacoesWorkspace.regras
+                  : [];
+              regrasAutomacaoEditando = atuais.map(r => ({
+                  ...r,
+                  colunas: Array.isArray(r.colunas) ? [...r.colunas] : undefined
+              }));
+              window.renderizarRegrasAutomacao();
+              modalAutomacoesObj.show();
+          };
+
+          window.salvarAutomacoesWorkspace = async function(event) {
+              event.preventDefault();
+
+              for (let i = 0; i < regrasAutomacaoEditando.length; i++) {
+                  const r = regrasAutomacaoEditando[i];
+                  if (!r.ativo) continue;
+                  if (r.tipo === 'concluir_ao_mover' && (!Array.isArray(r.colunas) || r.colunas.length === 0)) {
+                      return mostrarToast('erro', 'Atenção', 'Selecione ao menos uma coluna na automação de conclusão.');
+                  }
+                  if (r.tipo === 'mover_ao_concluir' && !r.colunaId) {
+                      return mostrarToast('erro', 'Atenção', 'Selecione a coluna de destino para cards concluídos.');
+                  }
+                  if (r.tipo === 'etiqueta_ao_mover' && (!r.colunaId || !r.etiquetaId)) {
+                      return mostrarToast('erro', 'Atenção', 'Selecione a coluna e a etiqueta na automação de etiqueta.');
+                  }
+                  if (r.tipo === 'prioridade_ao_mover' && !r.colunaId) {
+                      return mostrarToast('erro', 'Atenção', 'Selecione a coluna na automação de prioridade.');
+                  }
+              }
+
+              const btn = document.getElementById('btnSalvarAutomacoes');
+              if (btn) btn.disabled = true;
+
+              try {
+                  const response = await fetch('/kanban/automacoes/${espacoAtual.id}', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ regras: regrasAutomacaoEditando })
+                  });
+                  const data = await response.json();
+                  if (response.ok && data.success) {
+                      automacoesWorkspace = data.automacoes;
+                      atualizarBadgeAutomacoes();
+                      modalAutomacoesObj.hide();
+                      mostrarToast('sucesso', 'Automações Salvas', 'As regras deste workspace já estão ativas.');
+                  } else {
+                      mostrarToast('erro', 'Erro', 'Não foi possível salvar as automações.');
+                  }
+              } catch (err) {
+                  mostrarToast('erro', 'Conexão', 'Falha de rede ao salvar automações.');
+              } finally {
+                  if (btn) btn.disabled = false;
+              }
+          };
+
+          function emitirAtualizacaoPorAutomacao(card, resumoAcoes) {
+              const tagIds = (card.etiquetas || [])
+                  .map(t => typeof t === 'object' ? parseInt(t.id, 10) : parseInt(t, 10))
+                  .filter(n => !isNaN(n));
+              const percasP = typeof card.percas_pintura === 'string'
+                  ? card.percas_pintura
+                  : JSON.stringify(card.percas_pintura || []);
+              const percasC = typeof card.percas_corte === 'string'
+                  ? card.percas_corte
+                  : JSON.stringify(card.percas_corte || []);
+
+              window.ultimoCardAtualizadoPorMim = Date.now();
+              socket.emit('atualizar_card', {
+                  id: card.id,
+                  cardId: card.id,
+                  titulo: card.titulo || 'Sem Título',
+                  descricao: card.descricao || '',
+                  concluido: card.concluido ? 1 : 0,
+                  prazo: card.prazo ? String(card.prazo).slice(0, 10) : '',
+                  prioridade: card.prioridade || 'normal',
+                  etiquetas: tagIds,
+                  percas_pintura: percasP,
+                  percas_corte: percasC,
+                  usuario: NOME_USUARIO
+              });
+
+              if (cardAbertoId == card.id) {
+                  const chk = document.getElementById('modalCardStatus');
+                  if (chk) chk.checked = !!card.concluido;
+                  const selPrio = document.getElementById('modalCardPrioridade');
+                  if (selPrio) selPrio.value = card.prioridade || 'normal';
+                  document.querySelectorAll('.tag-checkbox').forEach(cb => {
+                      cb.checked = tagIds.includes(parseInt(cb.value, 10));
+                  });
+                  atualizarEtiquetasVisualCardModal();
+              }
+
+              renderizarKanban();
+              if (resumoAcoes && resumoAcoes.length > 0) {
+                  mostrarToast('sucesso', 'Automação Aplicada', resumoAcoes.join(' • '));
+              }
+          }
+
+          window.aplicarAutomacoesAoMoverCard = function(card, colOrigemId, novaColunaId) {
+              if (!card) return;
+              if (String(colOrigemId) === String(novaColunaId)) return;
+
+              const regrasAtivas = obterRegrasAtivasWorkspace();
+              if (regrasAtivas.length === 0) return;
+
+              const novaColStr = String(novaColunaId);
+              let mudou = false;
+              const acoes = [];
+
+              const colsConclusao = new Set();
+              regrasAtivas.forEach(r => {
+                  if (r.tipo === 'concluir_ao_mover' && Array.isArray(r.colunas)) {
+                      r.colunas.forEach(c => colsConclusao.add(String(c)));
+                  } else if (r.tipo === 'mover_ao_concluir' && r.colunaId) {
+                      colsConclusao.add(String(r.colunaId));
+                  }
+              });
+
+              // 1. Concluir automaticamente ao entrar em qualquer uma das colunas configuradas
+              const deveConcluir = regrasAtivas.some(
+                  r => r.tipo === 'concluir_ao_mover' && Array.isArray(r.colunas) && r.colunas.map(String).includes(novaColStr)
+              );
+              if (deveConcluir) {
+                  if (!Number(card.concluido)) {
+                      card.concluido = 1;
+                      if (card.prioridade === 'alta') card.prioridade = 'normal';
+                      mudou = true;
+                      acoes.push('Card concluído automaticamente');
+                      window.playUIFeedback && window.playUIFeedback('check');
+                  }
+              }
+              // 2. Reabrir se sair das colunas de conclusão
+              else if (Number(card.concluido) && regrasAtivas.some(r => r.tipo === 'reabrir_ao_sair') && !colsConclusao.has(novaColStr)) {
+                  card.concluido = 0;
+                  mudou = true;
+                  acoes.push('Card reaberto automaticamente');
+              }
+
+              // 3. Aplicar etiqueta(s) ao entrar na coluna
+              regrasAtivas.forEach(r => {
+                  if (r.tipo !== 'etiqueta_ao_mover' || String(r.colunaId) !== novaColStr || !r.etiquetaId) return;
+                  const etiqId = parseInt(r.etiquetaId, 10);
+                  const tagsAtuais = Array.isArray(card.etiquetas) ? card.etiquetas : [];
+                  const jaTem = tagsAtuais.some(t => String(typeof t === 'object' ? t.id : t) === String(etiqId));
+                  if (!jaTem && !isNaN(etiqId)) {
+                      const tagObj = etiquetasDados.find(e => String(e.id) === String(etiqId));
+                      if (tagObj) {
+                          card.etiquetas = [...tagsAtuais, tagObj];
+                          mudou = true;
+                          acoes.push('Etiqueta "' + tagObj.nome + '" aplicada');
+                      }
+                  }
+              });
+
+              // 4. Alterar prioridade ao entrar na coluna
+              const regraPrio = regrasAtivas.find(
+                  r => r.tipo === 'prioridade_ao_mover' && String(r.colunaId) === novaColStr && r.prioridade
+              );
+              if (regraPrio && card.prioridade !== regraPrio.prioridade) {
+                  card.prioridade = regraPrio.prioridade;
+                  mudou = true;
+                  const labelPrio = card.prioridade.charAt(0).toUpperCase() + card.prioridade.slice(1);
+                  acoes.push('Prioridade definida como ' + labelPrio);
+              }
+
+              if (mudou) {
+                  renderizarKanban();
+                  setTimeout(() => emitirAtualizacaoPorAutomacao(card, acoes), 350);
+              }
+          };
+
+          window.aplicarAutomacoesAoAlterarStatus = function(cardId, concluido) {
+              if (!concluido) return;
+              const regraMover = obterRegrasAtivasWorkspace().find(
+                  r => r.tipo === 'mover_ao_concluir' && r.colunaId
+              );
+              if (!regraMover) return;
+
+              const colDestino = colunasDados.find(c => String(c.id) === String(regraMover.colunaId));
+              if (!colDestino) return;
+
+              let cardAtual = null;
+              let colOrigem = null;
+              for (const col of colunasDados) {
+                  const achado = col.cards.find(c => String(c.id) === String(cardId));
+                  if (achado) { cardAtual = achado; colOrigem = col; break; }
+              }
+              if (!cardAtual || !colOrigem || String(colOrigem.id) === String(colDestino.id)) return;
+
+              setTimeout(() => {
+                  const idx = colOrigem.cards.findIndex(c => String(c.id) === String(cardId));
+                  if (idx === -1) return;
+
+                  const movido = colOrigem.cards.splice(idx, 1)[0];
+                  movido.coluna_id = colDestino.id;
+                  colDestino.cards.push(movido);
+
+                  const novaOrdemArray = colDestino.cards.map(c => c.id);
+                  window.ultimoCardMovidoPorMim = Date.now();
+                  window.playUIFeedback && window.playUIFeedback('move');
+
+                  socket.emit('mover_card', {
+                      cardId: movido.id,
+                      novaColunaId: colDestino.id,
+                      novaOrdem: novaOrdemArray.length - 1,
+                      novaOrdemArray: novaOrdemArray,
+                      usuario: NOME_USUARIO,
+                      nomeColuna: colDestino.titulo
+                  });
+
+                  const selectColuna = document.getElementById('modalCardColunaSelect');
+                  if (cardAbertoId == movido.id && selectColuna) {
+                      selectColuna.value = colDestino.id;
+                      selectColuna.dataset.originalCol = colDestino.id;
+                  }
+
+                  renderizarKanban();
+                  mostrarToast('sucesso', 'Automação Aplicada', 'Card movido automaticamente para "' + colDestino.titulo + '".');
+                  window.aplicarAutomacoesAoMoverCard(movido, colOrigem.id, colDestino.id);
+              }, 380);
+          };
+
           window.inserirCheckboxTarefa = function() {
               const html = '<div><input type="checkbox" style="margin-right: 6px; cursor: pointer;"> Tarefa...</div>';
               document.execCommand('insertHTML', false, html);
@@ -2787,6 +3300,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               selectColuna.dataset.originalCol = novaColunaId;
               renderizarKanban();
               mostrarToast('sucesso', 'Movido!', 'Card movido para ' + nomeCol + '.');
+              if (cardMovidoLocal) {
+                  window.aplicarAutomacoesAoMoverCard(cardMovidoLocal, oldColunaId, novaColunaId);
+              }
           };
 
           window.abrirModalEtiquetas = function() {
@@ -3531,6 +4047,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                                 mostrarToast('sucesso', 'Movido!', 'Card movido para ' + novaColunaNome + '.');
                                 const paiDropdown = novaColuna.querySelector('.dropdown-toggle > div');
                                 if(paiDropdown) itemEl.style.borderLeftColor = paiDropdown.style.backgroundColor;
+                                if (cardArrastado && String(colOrigemId) !== String(novaColunaId)) {
+                                    window.aplicarAutomacoesAoMoverCard(cardArrastado, colOrigemId, novaColunaId);
+                                }
                             }
                         },
                   });
@@ -3845,6 +4364,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               
               window.ultimoCardAtualizadoPorMim = Date.now();
               salvarTextosModal();
+              if (checkbox && checkbox.checked && cardAbertoId) {
+                  window.aplicarAutomacoesAoAlterarStatus(cardAbertoId, true);
+              }
           };
 
           window.salvarTextosModalTimer = null;
@@ -4141,6 +4663,13 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           // WEBSOCKETS (TEMPO REAL)
           // ==========================================
           
+          socket.on('kanban_automacoes_atualizadas', (dados) => {
+              if (dados && String(dados.espacoId) === String(${espacoAtual.id}) && dados.automacoes) {
+                  automacoesWorkspace = dados.automacoes;
+                  atualizarBadgeAutomacoes();
+              }
+          });
+
           socket.on('motoristas:update', (usersList) => {
               renderizarUsuariosOnline(usersList);
           });

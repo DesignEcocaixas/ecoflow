@@ -113,6 +113,150 @@ const buscarChapasStockly = async () => {
     }
 };
 
+// =========================================================================
+// AUTOMAÇÕES POR WORKSPACE (PERSISTÊNCIA E NORMALIZAÇÃO)
+// =========================================================================
+const AUTOMACOES_PADRAO = { regras: [] };
+const TIPOS_AUTOMACAO_VALIDOS = new Set([
+    "concluir_ao_mover",
+    "reabrir_ao_sair",
+    "mover_ao_concluir",
+    "etiqueta_ao_mover",
+    "prioridade_ao_mover",
+    "prioridade_alta_prazo"
+]);
+
+const normalizarAutomacoes = (raw = {}) => {
+    const src = raw && typeof raw === "object" ? raw : {};
+    let listaBruta = [];
+
+    if (Array.isArray(src)) {
+        listaBruta = src;
+    } else if (Array.isArray(src.regras)) {
+        listaBruta = src.regras;
+    } else {
+        // Compatibilidade com o formato antigo
+        if (src.concluirAoMover && (src.concluirAoMover.ativo || src.concluirAoMover.colunaId)) {
+            listaBruta.push({
+                tipo: "concluir_ao_mover",
+                ativo: Boolean(src.concluirAoMover.ativo),
+                colunas: src.concluirAoMover.colunaId ? [String(src.concluirAoMover.colunaId)] : []
+            });
+        }
+        if (src.reabrirAoSairConclusao && src.reabrirAoSairConclusao.ativo) {
+            listaBruta.push({ tipo: "reabrir_ao_sair", ativo: true });
+        }
+        if (src.moverAoConcluir && (src.moverAoConcluir.ativo || src.moverAoConcluir.colunaId)) {
+            listaBruta.push({
+                tipo: "mover_ao_concluir",
+                ativo: Boolean(src.moverAoConcluir.ativo),
+                colunaId: src.moverAoConcluir.colunaId ? String(src.moverAoConcluir.colunaId) : ""
+            });
+        }
+        if (src.etiquetaAoMover && (src.etiquetaAoMover.ativo || src.etiquetaAoMover.colunaId)) {
+            listaBruta.push({
+                tipo: "etiqueta_ao_mover",
+                ativo: Boolean(src.etiquetaAoMover.ativo),
+                colunaId: src.etiquetaAoMover.colunaId ? String(src.etiquetaAoMover.colunaId) : "",
+                etiquetaId: src.etiquetaAoMover.etiquetaId ? String(src.etiquetaAoMover.etiquetaId) : ""
+            });
+        }
+        if (src.prioridadeAoMover && (src.prioridadeAoMover.ativo || src.prioridadeAoMover.colunaId)) {
+            listaBruta.push({
+                tipo: "prioridade_ao_mover",
+                ativo: Boolean(src.prioridadeAoMover.ativo),
+                colunaId: src.prioridadeAoMover.colunaId ? String(src.prioridadeAoMover.colunaId) : "",
+                prioridade: src.prioridadeAoMover.prioridade || "alta"
+            });
+        }
+        if (src.prioridadeAltaPrazo && src.prioridadeAltaPrazo.ativo) {
+            listaBruta.push({
+                tipo: "prioridade_alta_prazo",
+                ativo: true,
+                modo: src.prioridadeAltaPrazo.modo === "hoje" ? "hoje" : "vencido"
+            });
+        }
+    }
+
+    const regras = listaBruta
+        .filter(r => r && TIPOS_AUTOMACAO_VALIDOS.has(r.tipo))
+        .map((r, idx) => {
+            const base = {
+                id: String(r.id || `regra_${idx + 1}`),
+                tipo: r.tipo,
+                ativo: r.ativo !== false
+            };
+
+            if (r.tipo === "concluir_ao_mover") {
+                const cols = Array.isArray(r.colunas)
+                    ? r.colunas
+                    : (r.colunaId ? [r.colunaId] : []);
+                return {
+                    ...base,
+                    colunas: [...new Set(cols.map(c => String(c).trim()).filter(Boolean))]
+                };
+            }
+            if (r.tipo === "reabrir_ao_sair") {
+                return base;
+            }
+            if (r.tipo === "mover_ao_concluir") {
+                return { ...base, colunaId: r.colunaId ? String(r.colunaId) : "" };
+            }
+            if (r.tipo === "etiqueta_ao_mover") {
+                return {
+                    ...base,
+                    colunaId: r.colunaId ? String(r.colunaId) : "",
+                    etiquetaId: r.etiquetaId ? String(r.etiquetaId) : ""
+                };
+            }
+            if (r.tipo === "prioridade_ao_mover") {
+                const prio = ["baixa", "normal", "alta"].includes(r.prioridade) ? r.prioridade : "alta";
+                return {
+                    ...base,
+                    colunaId: r.colunaId ? String(r.colunaId) : "",
+                    prioridade: prio
+                };
+            }
+            return {
+                ...base,
+                modo: r.modo === "hoje" ? "hoje" : "vencido"
+            };
+        });
+
+    return { regras };
+};
+
+let tabelaAutomacoesVerificada = false;
+const garantirTabelaAutomacoes = async () => {
+    if (tabelaAutomacoesVerificada) return;
+    await db.promise().query(`
+        CREATE TABLE IF NOT EXISTS kanban_automacoes (
+            espaco_id INT PRIMARY KEY,
+            config LONGTEXT NULL,
+            atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+    `);
+    tabelaAutomacoesVerificada = true;
+};
+
+const buscarAutomacoesWorkspace = async (espacoId) => {
+    try {
+        await garantirTabelaAutomacoes();
+        const [rows] = await db.promise().query(
+            "SELECT config FROM kanban_automacoes WHERE espaco_id = ? LIMIT 1",
+            [espacoId]
+        );
+        if (!rows || rows.length === 0 || !rows[0].config) {
+            return normalizarAutomacoes(AUTOMACOES_PADRAO);
+        }
+        const parsed = typeof rows[0].config === "string" ? JSON.parse(rows[0].config) : rows[0].config;
+        return normalizarAutomacoes(parsed);
+    } catch (err) {
+        console.error("Erro ao carregar automações do workspace:", err.message);
+        return normalizarAutomacoes(AUTOMACOES_PADRAO);
+    }
+};
+
 //------------------------------------------------------------------------------ROTAS PARA KANBAN------------------------------------------------------------------------------
 //LISTAR COLUNAS/CARDS E ETIQUETAS
 router.get("/kanban", isLogged, async (req, res) => {
@@ -123,11 +267,15 @@ router.get("/kanban", isLogged, async (req, res) => {
         return res.redirect("/espacos-trabalho");
     }
 
-    const listaChapas = await buscarChapasStockly();
+    const [listaChapas, automacoesWorkspace] = await Promise.all([
+        buscarChapasStockly(),
+        buscarAutomacoesWorkspace(espaco_id)
+    ]);
 
     db.query("SELECT * FROM espacos_trabalho WHERE id = ?", [espaco_id], (err, espacosResult) => {
         if (err || espacosResult.length === 0) return res.redirect("/espacos-trabalho");
         const espacoAtual = espacosResult[0];
+        espacoAtual.automacoes = automacoesWorkspace;
 
         // =====================================================================
         // VERIFICAÇÃO DE SEGURANÇA (BLOQUEIO POR URL)
@@ -212,6 +360,39 @@ router.get("/kanban", isLogged, async (req, res) => {
                                 });
 
                                 const now = new Date();
+                                const hojeInicio = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                                const cardsPrioridadeElevada = [];
+
+                                const regrasPrazo = (automacoesWorkspace.regras || []).filter(
+                                    r => r.ativo && r.tipo === "prioridade_alta_prazo"
+                                );
+                                if (regrasPrazo.length > 0) {
+                                    const incluirHoje = regrasPrazo.some(r => r.modo === "hoje");
+                                    cards.forEach(card => {
+                                        if (card.concluido || !card.prazo || card.prioridade === "alta") return;
+                                        const prazoIso = card.prazo instanceof Date
+                                            ? `${card.prazo.getFullYear()}-${String(card.prazo.getMonth() + 1).padStart(2, "0")}-${String(card.prazo.getDate()).padStart(2, "0")}`
+                                            : String(card.prazo).slice(0, 10);
+                                        const partes = prazoIso.split("-").map(Number);
+                                        if (partes.length !== 3 || partes.some(isNaN)) return;
+
+                                        const dataPrazo = new Date(partes[0], partes[1] - 1, partes[2]);
+                                        const diffDias = Math.round((dataPrazo - hojeInicio) / (1000 * 60 * 60 * 24));
+                                        const atingiu = incluirHoje ? diffDias <= 0 : diffDias < 0;
+
+                                        if (atingiu) {
+                                            card.prioridade = "alta";
+                                            cardsPrioridadeElevada.push(card.id);
+                                        }
+                                    });
+                                }
+
+                                if (cardsPrioridadeElevada.length > 0) {
+                                    db.query("UPDATE kanban_cards SET prioridade = 'alta' WHERE id IN (?)", [cardsPrioridadeElevada], () => {});
+                                    const histValues = cardsPrioridadeElevada.map(id => [id, "Prioridade elevada para Alta automaticamente (prazo)", "Sistema"]);
+                                    db.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES ?", [histValues], () => {});
+                                }
+
                                 const cardsParaDeletar = [];
                                 const avisosExclusao = [];
 
@@ -483,6 +664,50 @@ router.post("/kanban/colunas/exclusao-automatica", isLogged, async (req, res) =>
     }
 });
 
+// SALVAR AUTOMAÇÕES DO WORKSPACE
+router.post("/kanban/automacoes/:id", express.json(), isLogged, async (req, res) => {
+    const espacoId = req.params.id;
+    try {
+        await garantirTabelaAutomacoes();
+        const configNormalizada = normalizarAutomacoes(req.body);
+
+        await db.promise().query(
+            `INSERT INTO kanban_automacoes (espaco_id, config)
+             VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE config = VALUES(config)`,
+            [espacoId, JSON.stringify(configNormalizada)]
+        );
+
+        const [[espacoInfo]] = await db.promise().query(
+            "SELECT nome FROM espacos_trabalho WHERE id = ? LIMIT 1",
+            [espacoId]
+        );
+        const espacoLabel = espacoInfo && espacoInfo.nome
+            ? `Espaço ID ${espacoId} (${espacoInfo.nome})`
+            : `Espaço ID ${espacoId}`;
+
+        registrarLogSistema(
+            req.session.user.nome,
+            "Automações Atualizadas",
+            "Kanban",
+            `Regras de automação salvas no ${espacoLabel}.`
+        );
+
+        const io = req.app.get("io");
+        if (io) {
+            io.emit("kanban_automacoes_atualizadas", {
+                espacoId: Number(espacoId),
+                automacoes: configNormalizada
+            });
+        }
+
+        res.json({ success: true, automacoes: configNormalizada });
+    } catch (error) {
+        console.error("Erro ao salvar automações do workspace:", error);
+        res.status(500).json({ success: false, message: "Erro ao salvar automações." });
+    }
+});
+
 // ATUALIZAR STATUS DE PERCAS DO WORKSPACE
 router.post("/espacos-trabalho/percas/:id", isLogged, (req, res) => {
     const espacoId = req.params.id;
@@ -565,7 +790,7 @@ router.post("/kanban/api/cards/transferir", express.json(), isLogged, async (req
         const dbPromise = db.promise();
 
         const [[origem]] = await dbPromise.query(
-            `SELECT kc.titulo, kc.coluna_id, kcol.titulo AS coluna_nome, et.nome AS espaco_nome
+            `SELECT kc.titulo, kc.coluna_id, kc.concluido, kc.prioridade, kcol.titulo AS coluna_nome, et.nome AS espaco_nome
              FROM kanban_cards kc
              LEFT JOIN kanban_colunas kcol ON kcol.id = kc.coluna_id
              LEFT JOIN espacos_trabalho et ON et.id = kcol.espaco_id
@@ -573,7 +798,7 @@ router.post("/kanban/api/cards/transferir", express.json(), isLogged, async (req
             [cardId]
         );
         const [[destino]] = await dbPromise.query(
-            `SELECT kcol.titulo AS coluna_nome, et.nome AS espaco_nome
+            `SELECT kcol.espaco_id, kcol.titulo AS coluna_nome, et.nome AS espaco_nome
              FROM kanban_colunas kcol
              LEFT JOIN espacos_trabalho et ON et.id = kcol.espaco_id
              WHERE kcol.id = ?`,
@@ -583,6 +808,73 @@ router.post("/kanban/api/cards/transferir", express.json(), isLogged, async (req
         await dbPromise.query("UPDATE kanban_cards SET coluna_id = ?, ordem = 999 WHERE id = ?", [novaColunaId, cardId]);
         await dbPromise.query("INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Transferido para outro Workspace', ?)", [cardId, req.session.user.nome]);
         await dbPromise.query("DELETE FROM kanban_cards_etiquetas WHERE card_id = ?", [cardId]);
+
+        // Aplica automações do workspace de destino ao transferir o card
+        if (destino && destino.espaco_id) {
+            const autoDestino = await buscarAutomacoesWorkspace(destino.espaco_id);
+            const regrasAtivas = (autoDestino.regras || []).filter(r => r.ativo);
+            const novaColStr = String(novaColunaId);
+
+            const colsConclusao = new Set();
+            regrasAtivas.forEach(r => {
+                if (r.tipo === "concluir_ao_mover" && Array.isArray(r.colunas)) {
+                    r.colunas.forEach(c => colsConclusao.add(String(c)));
+                } else if (r.tipo === "mover_ao_concluir" && r.colunaId) {
+                    colsConclusao.add(String(r.colunaId));
+                }
+            });
+
+            const deveConcluir = regrasAtivas.some(
+                r => r.tipo === "concluir_ao_mover" && Array.isArray(r.colunas) && r.colunas.includes(novaColStr)
+            );
+            const deveReabrir = !deveConcluir &&
+                Number(origem?.concluido) &&
+                regrasAtivas.some(r => r.tipo === "reabrir_ao_sair") &&
+                !colsConclusao.has(novaColStr);
+
+            if (deveConcluir) {
+                const novaPrio = origem?.prioridade === "alta" ? "normal" : (origem?.prioridade || "normal");
+                await dbPromise.query(
+                    "UPDATE kanban_cards SET concluido = 1, prioridade = ? WHERE id = ?",
+                    [novaPrio, cardId]
+                );
+                await dbPromise.query(
+                    "INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Card concluído automaticamente (automação)', 'Sistema')",
+                    [cardId]
+                );
+            } else if (deveReabrir) {
+                await dbPromise.query("UPDATE kanban_cards SET concluido = 0 WHERE id = ?", [cardId]);
+                await dbPromise.query(
+                    "INSERT INTO kanban_historico (card_id, acao, usuario) VALUES (?, 'Card reaberto automaticamente (automação)', 'Sistema')",
+                    [cardId]
+                );
+            }
+
+            const etiquetasAplicar = new Set();
+            regrasAtivas.forEach(r => {
+                if (r.tipo === "etiqueta_ao_mover" && String(r.colunaId) === novaColStr && r.etiquetaId) {
+                    etiquetasAplicar.add(Number(r.etiquetaId));
+                }
+            });
+            for (const etiqId of etiquetasAplicar) {
+                if (!isNaN(etiqId)) {
+                    await dbPromise.query(
+                        "INSERT INTO kanban_cards_etiquetas (card_id, etiqueta_id) VALUES (?, ?)",
+                        [cardId, etiqId]
+                    );
+                }
+            }
+
+            const regraPrio = regrasAtivas.find(
+                r => r.tipo === "prioridade_ao_mover" && String(r.colunaId) === novaColStr && r.prioridade
+            );
+            if (regraPrio) {
+                await dbPromise.query(
+                    "UPDATE kanban_cards SET prioridade = ? WHERE id = ?",
+                    [regraPrio.prioridade, cardId]
+                );
+            }
+        }
 
         const tituloCardTransf = origem?.titulo ? `"${origem.titulo}"` : "Sem título";
         registrarLogSistema(

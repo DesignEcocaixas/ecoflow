@@ -1007,10 +1007,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           /* BACKGROUND WALLPAPER LOGIC (COM PARALLAX PAISAGEM + DEGRADÊ FLUÍDO) */
           .kanban-wallpaper-bg {
               position: absolute;
-              top: -4%;
+              top: 0;
               left: -6%;
               width: 112%;
-              height: 108%;
+              height: 100%;
               background-size: cover;
               background-position: center;
               background-repeat: no-repeat;
@@ -2488,27 +2488,24 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           };
 
           // ==========================================
-          // PARALLAX PAISAGEM NO WALLPAPER AO ROLAR
+          // PARALLAX HORIZONTAL NO WALLPAPER AO ROLAR
           // ==========================================
           const kanbanParallaxState = {
               targetX: 0,
-              targetY: 0,
               currentX: 0,
-              currentY: 0,
               rafId: null,
               bound: false
           };
 
-          window.atualizarParallaxFundo = function(imediato = false, verticalTargetEl = null) {
+          window.atualizarParallaxFundo = function(imediato = false) {
               const bgLayer = document.getElementById('kanbanWallpaperBg');
               const contentDiv = document.querySelector('.content');
               const board = document.getElementById('kanbanBoard');
               if (!bgLayer || !contentDiv || !board || !document.body.classList.contains('has-wallpaper')) return;
 
               const maxShiftX = Math.round(contentDiv.clientWidth * 0.05);
-              const maxShiftY = Math.round(contentDiv.clientHeight * 0.03);
-
               const maxScrollX = board.scrollWidth - board.clientWidth;
+
               if (maxScrollX > 1) {
                   const ratioX = Math.min(1, Math.max(0, board.scrollLeft / maxScrollX));
                   kanbanParallaxState.targetX = (0.5 - ratioX) * 2 * maxShiftX;
@@ -2516,42 +2513,27 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   kanbanParallaxState.targetX = 0;
               }
 
-              if (verticalTargetEl) {
-                  const maxScrollY = verticalTargetEl.scrollHeight - verticalTargetEl.clientHeight;
-                  if (maxScrollY > 1) {
-                      const ratioY = Math.min(1, Math.max(0, verticalTargetEl.scrollTop / maxScrollY));
-                      kanbanParallaxState.targetY = (0.5 - ratioY) * 2 * maxShiftY;
-                  } else {
-                      kanbanParallaxState.targetY = 0;
-                  }
-              }
-
               if (imediato) {
                   kanbanParallaxState.currentX = kanbanParallaxState.targetX;
-                  kanbanParallaxState.currentY = kanbanParallaxState.targetY;
                   bgLayer.style.transform =
-                      'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, ' + kanbanParallaxState.currentY.toFixed(2) + 'px, 0)';
+                      'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, 0, 0)';
                   return;
               }
 
               if (!kanbanParallaxState.rafId) {
                   const animar = () => {
                       const dx = kanbanParallaxState.targetX - kanbanParallaxState.currentX;
-                      const dy = kanbanParallaxState.targetY - kanbanParallaxState.currentY;
-
                       kanbanParallaxState.currentX += dx * 0.14;
-                      kanbanParallaxState.currentY += dy * 0.14;
 
                       bgLayer.style.transform =
-                          'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, ' + kanbanParallaxState.currentY.toFixed(2) + 'px, 0)';
+                          'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, 0, 0)';
 
-                      if (Math.abs(dx) > 0.15 || Math.abs(dy) > 0.15) {
+                      if (Math.abs(dx) > 0.15) {
                           kanbanParallaxState.rafId = window.requestAnimationFrame(animar);
                       } else {
                           kanbanParallaxState.currentX = kanbanParallaxState.targetX;
-                          kanbanParallaxState.currentY = kanbanParallaxState.targetY;
                           bgLayer.style.transform =
-                              'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, ' + kanbanParallaxState.currentY.toFixed(2) + 'px, 0)';
+                              'translate3d(' + kanbanParallaxState.currentX.toFixed(2) + 'px, 0, 0)';
                           kanbanParallaxState.rafId = null;
                       }
                   };
@@ -2564,13 +2546,9 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               if (!board || kanbanParallaxState.bound) return;
               kanbanParallaxState.bound = true;
 
-              board.addEventListener('scroll', (e) => {
-                  if (e.target === board) {
-                      window.atualizarParallaxFundo(false);
-                  } else if (e.target && e.target.classList && e.target.classList.contains('kanban-cards-container')) {
-                      window.atualizarParallaxFundo(false, e.target);
-                  }
-              }, { passive: true, capture: true });
+              board.addEventListener('scroll', () => {
+                  window.atualizarParallaxFundo(false);
+              }, { passive: true });
 
               window.addEventListener('resize', () => {
                   window.atualizarParallaxFundo(true);

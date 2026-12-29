@@ -36,30 +36,6 @@ const registrarLogSistema = async (usuario, acao, modulo, detalhes) => {
     }
 };
 
-const mysql = require("mysql2");
-let stocklyPool = null;
-
-const getStocklyPool = () => {
-    if (stocklyPool) return stocklyPool;
-    const stocklyDbName = process.env.STOCKLY_DB_NAME || process.env.STOCKLY_DB || "stockly_db";
-
-    if (process.env.STOCKLY_DB_USER) {
-        stocklyPool = mysql.createPool({
-            host: process.env.STOCKLY_DB_HOST || "127.0.0.1",
-            port: Number(process.env.STOCKLY_DB_PORT || 3306),
-            user: process.env.STOCKLY_DB_USER,
-            password: process.env.STOCKLY_DB_PASS || "",
-            database: stocklyDbName,
-            waitForConnections: true,
-            connectionLimit: 5,
-            allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === "true"
-        });
-        return stocklyPool;
-    }
-
-    return db;
-};
-
 const formatarLabelChapaStockly = (row) => {
     const modelo = String(row.modelo || "").trim();
     const material = String(row.material || "").trim();
@@ -78,9 +54,9 @@ const formatarLabelChapaStockly = (row) => {
 };
 
 const buscarChapasStockly = async () => {
-    const stocklyDbName = process.env.STOCKLY_DB_NAME || process.env.STOCKLY_DB || "stockly_db";
+    const stocklyDbName = db.stocklyDbName || process.env.STOCKLY_DB_NAME || "stockly_db";
     try {
-        const pool = getStocklyPool();
+        const pool = db.stockly || db;
         const [rows] = await pool.promise().query(`
             SELECT DISTINCT
                 i.id,

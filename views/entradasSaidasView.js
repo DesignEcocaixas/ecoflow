@@ -645,6 +645,75 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       .toast-timer { height: 4px; background: var(--accent); width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: left; }
       .offcanvas { background-color: #1f1f1f !important; }
 
+      /* Calendário financeiro do mês atual */
+      .cal-weekdays,
+      .cal-days-grid {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .cal-weekdays span {
+        text-align: center;
+        font-size: 0.62rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.42);
+        padding-bottom: 2px;
+      }
+      .cal-day-empty {
+        height: 24px;
+      }
+      .cal-day {
+        height: 24px;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        background-color: #181818;
+        color: rgba(255, 255, 255, 0.62);
+        font-size: 0.7rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        cursor: pointer;
+        transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+      }
+      .cal-day:hover {
+        border-color: rgba(255, 255, 255, 0.35);
+        color: #ffffff;
+      }
+      .cal-day.is-entrada {
+        background-color: rgba(8, 192, 104, 0.24);
+        border-color: rgba(8, 192, 104, 0.6);
+        color: #5ef2a6;
+      }
+      .cal-day.is-saida {
+        background-color: rgba(220, 53, 69, 0.24);
+        border-color: rgba(220, 53, 69, 0.6);
+        color: #ff8a95;
+      }
+      .cal-day.is-ambos {
+        background: linear-gradient(135deg, rgba(8, 192, 104, 0.36) 49%, rgba(220, 53, 69, 0.36) 51%);
+        border-color: rgba(255, 255, 255, 0.25);
+        color: #ffffff;
+      }
+      .cal-day.is-hoje {
+        box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.78);
+        color: #ffffff;
+      }
+      .cal-day.is-selecionado {
+        box-shadow: 0 0 0 2px #08c068;
+        color: #ffffff;
+      }
+      .cal-legend-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        display: inline-block;
+        flex-shrink: 0;
+      }
+
       @media (max-width: 1199.98px) {
         .hero-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
@@ -772,28 +841,79 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
         </div>
       </section>
 
-      <!-- PAINEL DO GRÁFICO DE FLUXO FINANCEIRO -->
-      <section class="section-panel shadow-sm mb-4 position-relative" id="containerGrafico">
-        <div class="section-toolbar d-flex justify-content-between align-items-center flex-wrap gap-2" id="tour-grafico">
-          <div>
-            <h6 class="mb-0 fw-bold text-white" style="font-size: 0.88rem;">
-              <i class="ph-fill ph-chart-line-up text-accent me-2"></i> Fluxo Financeiro
-            </h6>
-            <span class="text-muted" style="font-size: 0.72rem;">Comparativo visual de entradas e saídas por período</span>
-          </div>
-          <div class="d-flex gap-2 align-items-center flex-wrap">
-            <select id="selectFiltroGrafico" class="form-select form-select-sm text-white fw-medium" style="width: auto; min-width: 145px;" onchange="buscarDadosGrafico()">
-              <option value="">Carregando...</option>
-            </select>
-            <button type="button" id="btnToggleVisaoGrafico" class="btn btn-sm btn-outline-secondary border-custom text-white fw-medium text-nowrap" onclick="alternarVisaoGrafico()">
-              <i class="ph ph-calendar-blank me-1 text-accent"></i> Ver por Mês
-            </button>
-          </div>
+      <!-- GRÁFICO DE FLUXO + CALENDÁRIO DO MÊS ATUAL -->
+      <div class="row g-3 mb-4">
+        <div class="col-12 col-xl-8">
+          <section class="section-panel shadow-sm h-100 d-flex flex-column position-relative" id="containerGrafico">
+            <div class="section-toolbar d-flex justify-content-between align-items-center flex-wrap gap-2" id="tour-grafico">
+              <div>
+                <h6 class="mb-0 fw-bold text-white" style="font-size: 0.88rem;">
+                  <i class="ph-fill ph-chart-line-up text-accent me-2"></i> Fluxo Financeiro
+                </h6>
+                <span class="text-muted" style="font-size: 0.72rem;">Comparativo visual de entradas e saídas por período</span>
+              </div>
+              <div class="d-flex gap-2 align-items-center flex-wrap">
+                <select id="selectFiltroGrafico" class="form-select form-select-sm text-white fw-medium" style="width: auto; min-width: 145px;" onchange="buscarDadosGrafico()">
+                  <option value="">Carregando...</option>
+                </select>
+                <button type="button" id="btnToggleVisaoGrafico" class="btn btn-sm btn-outline-secondary border-custom text-white fw-medium text-nowrap" onclick="alternarVisaoGrafico()">
+                  <i class="ph ph-calendar-blank me-1 text-accent"></i> Ver por Mês
+                </button>
+              </div>
+            </div>
+            <div class="p-2 px-3 bg-custom-darker flex-grow-1" style="position: relative; width: 100%; height: 195px;">
+              <canvas id="graficoFluxo"></canvas>
+            </div>
+          </section>
         </div>
-        <div class="p-3 bg-custom-darker" style="position: relative; width: 100%; height: 240px;">
-          <canvas id="graficoFluxo"></canvas>
+
+        <div class="col-12 col-xl-4">
+          <section class="section-panel shadow-sm h-100 d-flex flex-column position-relative" id="containerCalendario">
+            <div class="section-toolbar d-flex justify-content-between align-items-center gap-2">
+              <div class="min-w-0">
+                <h6 class="mb-0 fw-bold text-white" style="font-size: 0.88rem;">
+                  <i class="ph-fill ph-calendar-dots text-accent me-2"></i> Calendário
+                </h6>
+                <span class="text-muted text-truncate d-block" id="calendarioMesTitulo" style="font-size: 0.74rem;">${mesAtualStr}</span>
+              </div>
+              <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <button type="button" id="btnCalendarioHoje" class="btn btn-sm btn-outline-secondary border-custom text-accent px-2 py-1" style="font-size: 0.68rem; display: none;" onclick="irParaMesAtualCalendario()" title="Voltar ao mês atual">
+                  Atual
+                </button>
+                <div class="btn-group btn-group-sm" role="group">
+                  <button type="button" class="btn btn-outline-secondary border-custom text-white px-2" onclick="mudarMesCalendario(-1)" title="Mês anterior">
+                    <i class="ph-bold ph-caret-left"></i>
+                  </button>
+                  <button type="button" class="btn btn-outline-secondary border-custom text-white px-2" onclick="mudarMesCalendario(1)" title="Próximo mês">
+                    <i class="ph-bold ph-caret-right"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="p-2 px-3 bg-custom-darker flex-grow-1 d-flex flex-column justify-content-between">
+              <div>
+                <div class="cal-weekdays mb-1">
+                  <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+                </div>
+                <div class="cal-days-grid" id="calendarioDiasGrid"></div>
+              </div>
+
+              <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pt-2 mt-2 border-top border-custom" style="font-size: 0.66rem; color: rgba(255,255,255,0.6);">
+                <span class="d-inline-flex align-items-center gap-1">
+                  <span class="cal-legend-dot" style="background-color: rgba(8,192,104,0.45); border: 1px solid #08c068;"></span> Entradas
+                </span>
+                <span class="d-inline-flex align-items-center gap-1">
+                  <span class="cal-legend-dot" style="background-color: rgba(220,53,69,0.45); border: 1px solid #dc3545;"></span> Saídas
+                </span>
+                <span class="d-inline-flex align-items-center gap-1">
+                  <span class="cal-legend-dot" style="background: linear-gradient(135deg, #08c068 50%, #dc3545 50%);"></span> Ambos
+                </span>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+      </div>
 
       <!-- PAINEL DO EXTRATO DE MOVIMENTAÇÕES -->
       <section class="section-panel shadow-sm mb-4 position-relative" id="containerTabela">
@@ -1308,6 +1428,7 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
         }
 
         atualizarDropdownGrafico();
+        carregarCalendarioMesAtual();
       }
 
       function atualizarDropdownGrafico() {
@@ -1558,15 +1679,152 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
         });
       }
 
+      const NOMES_MESES_CAL = [
+        'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+        'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+      ];
+      let calendarioAnoAtual = new Date().getFullYear();
+      let calendarioMesAtual = new Date().getMonth() + 1;
+
+      function atualizarCabecalhoCalendario() {
+        const tituloEl = document.getElementById('calendarioMesTitulo');
+        if (tituloEl) {
+          tituloEl.textContent = NOMES_MESES_CAL[calendarioMesAtual - 1] + ' de ' + calendarioAnoAtual;
+        }
+        const btnHoje = document.getElementById('btnCalendarioHoje');
+        if (btnHoje) {
+          const hoje = new Date();
+          const isMesAtual = calendarioAnoAtual === hoje.getFullYear() && calendarioMesAtual === (hoje.getMonth() + 1);
+          btnHoje.style.display = isMesAtual ? 'none' : 'inline-flex';
+        }
+      }
+
+      function mudarMesCalendario(delta) {
+        calendarioMesAtual += delta;
+        if (calendarioMesAtual < 1) {
+          calendarioMesAtual = 12;
+          calendarioAnoAtual -= 1;
+        } else if (calendarioMesAtual > 12) {
+          calendarioMesAtual = 1;
+          calendarioAnoAtual += 1;
+        }
+        carregarCalendarioMesAtual();
+      }
+
+      function irParaMesAtualCalendario() {
+        const hoje = new Date();
+        calendarioAnoAtual = hoje.getFullYear();
+        calendarioMesAtual = hoje.getMonth() + 1;
+        carregarCalendarioMesAtual();
+      }
+
+      async function carregarCalendarioMesAtual() {
+        const grid = document.getElementById('calendarioDiasGrid');
+        if (!grid) return;
+
+        atualizarCabecalhoCalendario();
+        mostrarSpinnerLocal('containerCalendario', 'Atualizando...');
+
+        try {
+          const res = await fetch('/api/movimentacoes/grafico?visao=dia&mes=' + calendarioMesAtual + '&ano=' + calendarioAnoAtual);
+          if (res.ok) {
+            const dados = await res.json();
+            renderizarCalendarioMesAtual(calendarioAnoAtual, calendarioMesAtual, dados);
+          } else {
+            renderizarCalendarioMesAtual(calendarioAnoAtual, calendarioMesAtual, { labels: [], entradas: [], saidas: [] });
+          }
+        } catch (e) {
+          renderizarCalendarioMesAtual(calendarioAnoAtual, calendarioMesAtual, { labels: [], entradas: [], saidas: [] });
+        } finally {
+          ocultarSpinnerLocal('containerCalendario');
+        }
+      }
+
+      function renderizarCalendarioMesAtual(ano, mes, dados) {
+        const grid = document.getElementById('calendarioDiasGrid');
+        if (!grid) return;
+
+        const mapaDias = {};
+        if (dados && Array.isArray(dados.labels)) {
+          dados.labels.forEach((lbl, idx) => {
+            const numDia = parseInt(String(lbl).split('/')[0], 10);
+            if (!isNaN(numDia) && numDia >= 1 && numDia <= 31) {
+              mapaDias[numDia] = {
+                entrada: Number((dados.entradas && dados.entradas[idx]) || 0),
+                saida: Number((dados.saidas && dados.saidas[idx]) || 0)
+              };
+            }
+          });
+        }
+
+        const form = document.getElementById('formFiltro');
+        const filtroIni = form?.querySelector('input[name="data_inicio"]')?.value || '';
+        const filtroFim = form?.querySelector('input[name="data_fim"]')?.value || '';
+        const diaFiltradoIso = (filtroIni && filtroIni === filtroFim) ? filtroIni : '';
+
+        const hoje = new Date();
+        const diaHoje = (hoje.getFullYear() === ano && (hoje.getMonth() + 1) === mes) ? hoje.getDate() : -1;
+        const primeiroDiaSemana = new Date(ano, mes - 1, 1).getDay();
+        const totalDiasMes = new Date(ano, mes, 0).getDate();
+
+        const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+        let html = '';
+        for (let i = 0; i < primeiroDiaSemana; i++) {
+          html += '<div class="cal-day-empty" aria-hidden="true"></div>';
+        }
+
+        for (let dia = 1; dia <= totalDiasMes; dia++) {
+          const info = mapaDias[dia] || { entrada: 0, saida: 0 };
+          const temEntrada = info.entrada > 0;
+          const temSaida = info.saida > 0;
+
+          const mmStr = String(mes).padStart(2, '0');
+          const ddStr = String(dia).padStart(2, '0');
+          const dataIso = ano + '-' + mmStr + '-' + ddStr;
+
+          const classes = ['cal-day'];
+          if (temEntrada && temSaida) classes.push('is-ambos');
+          else if (temEntrada) classes.push('is-entrada');
+          else if (temSaida) classes.push('is-saida');
+          if (dia === diaHoje) classes.push('is-hoje');
+          if (dataIso === diaFiltradoIso) classes.push('is-selecionado');
+
+          const partesTip = [ddStr + '/' + mmStr + '/' + ano];
+          if (temEntrada) partesTip.push('Entradas: ' + fmtBRL(info.entrada));
+          if (temSaida) partesTip.push('Saídas: ' + fmtBRL(info.saida));
+          if (!temEntrada && !temSaida) partesTip.push('Sem movimentações');
+
+          html += '<button type="button" class="' + classes.join(' ') + '" data-iso="' + dataIso + '" title="' + partesTip.join(' · ') + '" onclick="filtrarPorDiaCalendario(this.dataset.iso)">' + dia + '</button>';
+        }
+
+        grid.innerHTML = html;
+      }
+
+      function filtrarPorDiaCalendario(dataIso) {
+        const form = document.getElementById('formFiltro');
+        if (!form || !dataIso) return;
+        const inpIni = form.querySelector('input[name="data_inicio"]');
+        const inpFim = form.querySelector('input[name="data_fim"]');
+        if (inpIni) inpIni.value = dataIso;
+        if (inpFim) inpFim.value = dataIso;
+        const dataBr = dataIso.split('-').reverse().join('/');
+        prepararBuscaSimples(null, form, 'Extrato filtrado para ' + dataBr + '!');
+        const tabela = document.getElementById('containerTabela');
+        if (tabela) tabela.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
       function mostrarSkeletonGlobais() {
         mostrarSpinnerLocal('painel-resumo-container', 'Calculando...');
         mostrarSpinnerLocal('containerGrafico', 'Atualizando Gráfico...');
+        mostrarSpinnerLocal('containerCalendario', 'Atualizando...');
         mostrarSpinnerLocal('containerTabela', 'Atualizando Extrato...');
       }
 
       function ocultarSkeletonGlobais() {
         ocultarSpinnerLocal('painel-resumo-container');
         ocultarSpinnerLocal('containerGrafico');
+        ocultarSpinnerLocal('containerCalendario');
         ocultarSpinnerLocal('containerTabela');
       }
 

@@ -1,17 +1,29 @@
 // views/entradasSaidasView.js
 const menuLateral = require("./menuLateral");
-const termosComponent = require("./termosComponent"); 
+const termosComponent = require("./termosComponent");
 
 function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros = {}) {
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
-  const termosHTML = termosComponent(usuario); 
+  const termosHTML = termosComponent(usuario);
   const page = paginacao.page || 1;
   const totalPages = paginacao.totalPages || 1;
 
-  const fmtMoeda = (n) => Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  
+  const escapeHtmlAttr = (str) => {
+    if (!str) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  };
+
+  const fmtMoeda = (n) =>
+    Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   const fmtData = (d) => {
     try {
+      if (!d) return "-";
       const dt = new Date(d);
       const userTimezoneOffset = dt.getTimezoneOffset() * 60000;
       return new Date(dt.getTime() + userTimezoneOffset).toLocaleDateString("pt-BR");
@@ -20,221 +32,240 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
     }
   };
 
-  const meses = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const meses = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
+  ];
   const dataAtual = new Date();
-  const mesAtualStr = meses[dataAtual.getMonth()] + ' de ' + dataAtual.getFullYear();
+  const mesAtualStr = meses[dataAtual.getMonth()] + " de " + dataAtual.getFullYear();
+  const hojeIso = dataAtual.toISOString().split("T")[0];
 
-  const totalEntradas = paginacao.totalEntradas || 0;
-  const totalSaidas = paginacao.totalSaidas || 0;
-  const totalCaixaCalc = paginacao.totalCaixa || 0;
+  const totalEntradas = Number(paginacao.totalEntradas || 0);
+  const totalSaidas = Number(paginacao.totalSaidas || 0);
+  const totalCaixaCalc = Number(paginacao.totalCaixa || 0);
 
   const displayTotalCaixa = totalCaixaCalc < 0 ? 0 : totalCaixaCalc;
-  const corTotal = displayTotalCaixa > 0 ? 'accent' : 'secondary';
-  const sinalTotal = displayTotalCaixa > 0 ? '+' : '';
+  const corTotal = displayTotalCaixa > 0 ? "accent" : "secondary";
+  const sinalTotal = displayTotalCaixa > 0 ? "+" : "";
 
-  const linhasTabela = movimentacoes.map(m => {
-    const isEntrada = m.tipo === 'entrada';
-    const corClass = isEntrada ? 'success' : 'danger';
-    const sinal = isEntrada ? '+' : '-';
-    const icone = isEntrada ? 'ph-arrow-down' : 'ph-arrow-up';
+  const volumeTotal = totalEntradas + totalSaidas;
+  const pctEntradas = volumeTotal > 0 ? Math.round((totalEntradas / volumeTotal) * 100) : 50;
+  const pctSaidas = volumeTotal > 0 ? 100 - pctEntradas : 50;
+  const resultadoFluxo = totalEntradas - totalSaidas;
+  const corResultado = resultadoFluxo > 0 ? "accent" : (resultadoFluxo < 0 ? "danger" : "white-50");
+  const sinalResultado = resultadoFluxo > 0 ? "+ " : (resultadoFluxo < 0 ? "- " : "");
 
-    return `
-    <tr style="cursor: pointer;" class="align-middle table-hover-row" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('detalheModal${m.id}')).show();">
-      <td class="text-white-50 fw-medium py-2 px-3"><i class="ph-bold ph-calendar-blank me-1"></i> ${fmtData(m.data)}</td>
-      <td class="py-2 px-3">
-        <span class="badge bg-${corClass} bg-opacity-10 text-${corClass} border border-${corClass} border-opacity-50 px-2 py-1" style="width: 85px; display: inline-block; text-align: center;">
-          <i class="ph-bold ${icone} me-1"></i> ${isEntrada ? 'Entrada' : 'Saída'}
-        </span>
-      </td>
-      <td class="py-2 px-3">
-        <div class="text-truncate text-white fw-medium" style="max-width: 250px;" title="${m.descricao}">
-          ${m.descricao || "Sem descrição"}
-        </div>
-      </td>
-      <td class="py-2 px-3">
-        <div class="text-truncate text-white-50" style="max-width: 200px;" title="Assinante: ${m.nome_assinante || 'Não informado'}">
-          <i class="ph-bold ph-pen-nib text-accent me-1"></i> ${m.nome_assinante || 'Não informado'}
-        </div>
-      </td>
-      <td class="text-end fw-bold text-${corClass} py-2 px-3">
-         ${sinal} R$ ${fmtMoeda(m.valor)}
-      </td>
-      <td class="text-center py-2 px-3">
-        <div class="btn-group">
-          <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-warning py-1 px-2 shadow-sm" 
-                  onclick="event.stopPropagation(); bootstrap.Modal.getOrCreateInstance(document.getElementById('editarModal${m.id}')).show();" title="Editar">
-            <i class="ph-bold ph-pencil-simple" style="font-size:0.75rem;"></i>
-          </button>
-          <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger py-1 px-2 shadow-sm ms-1" 
-                  onclick="event.stopPropagation(); bootstrap.Modal.getOrCreateInstance(document.getElementById('excluirModal${m.id}')).show();" title="Excluir">
-            <i class="ph-bold ph-trash" style="font-size:0.75rem;"></i>
-          </button>
-        </div>
-      </td>
-    </tr>
-    `;
-  }).join("");
+  const linhasTabela = movimentacoes
+    .map((m) => {
+      const isEntrada = m.tipo === "entrada";
+      const corClass = isEntrada ? "success" : "danger";
+      const sinal = isEntrada ? "+" : "-";
+      const icone = isEntrada ? "ph-arrow-down-left" : "ph-arrow-up-right";
 
-  const modais = movimentacoes.map(m => {
-    const isEntrada = m.tipo === 'entrada';
-    const corClass = isEntrada ? 'success' : 'danger';
-    const sinal = isEntrada ? '+' : '-';
-    
-    const saldoAnt = Number(m.saldo_anterior) || 0;
-    const saldoNov = Number(m.saldo_novo) || 0;
-
-    return `
-    <div class="modal fade" id="detalheModal${m.id}" tabindex="-1">
-      <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content erp-modal shadow-lg border-0 bg-custom-darker">
-          <div class="modal-header modal-header-dark border-custom">
-            <h6 class="modal-title fw-bold text-white"><i class="ph-fill ph-money text-accent me-2"></i> Detalhes da Movimentação</h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      return `
+      <tr style="cursor: pointer; height: 50px;" class="align-middle table-hover-row" onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('detalheModal${m.id}')).show();" title="Clique para ver detalhes, saldo e assinatura">
+        <td class="text-white-50 fw-medium py-2 px-3 text-nowrap" style="font-size: 0.76rem;">
+          <i class="ph ph-calendar-blank me-1"></i> ${fmtData(m.data)}
+        </td>
+        <td class="py-2 px-3">
+          <span class="badge bg-${corClass} bg-opacity-10 text-${corClass} border border-${corClass} border-opacity-50 px-2 py-1" style="min-width: 88px; font-size: 0.66rem;">
+            <i class="ph-bold ${icone} me-1"></i> ${isEntrada ? "Entrada" : "Saída"}
+          </span>
+        </td>
+        <td class="py-2 px-3">
+          <div class="text-truncate text-white fw-medium" style="max-width: 280px; font-size: 0.82rem;" title="${escapeHtmlAttr(m.descricao || "Sem descrição")}">
+            ${escapeHtmlAttr(m.descricao || "Sem descrição")}
           </div>
-          <div class="modal-body p-4 bg-custom-dark">
-            
-            <div class="row g-2 mb-3">
-                <!-- VALOR DA MOVIMENTAÇÃO E DATA -->
-                <div class="col-12 col-sm-5 d-flex flex-column">
-                    <div class="bg-custom-darker p-3 rounded-3 border border-custom shadow-sm h-100 d-flex flex-column justify-content-center align-items-center text-center">
-                        <span class="badge bg-${corClass} bg-opacity-10 text-${corClass} border border-${corClass} border-opacity-50 mb-2 px-2 py-1" style="font-size:0.7rem; letter-spacing: 1px;">
-                            ${isEntrada ? 'ENTRADA' : 'SAÍDA'}
-                        </span>
-                        <h4 class="fw-bold text-${corClass} mb-1">${sinal} R$ ${fmtMoeda(m.valor)}</h4>
-                        <p class="text-white-50 mb-0" style="font-size:0.75rem;"><i class="ph-bold ph-calendar-blank me-1"></i> ${fmtData(m.data)}</p>
-                    </div>
-                </div>
+          ${m.observacao ? `<div class="text-truncate text-muted" style="max-width: 280px; font-size: 0.68rem;">${escapeHtmlAttr(m.observacao)}</div>` : ""}
+        </td>
+        <td class="py-2 px-3">
+          <div class="text-truncate text-white-50" style="max-width: 200px; font-size: 0.76rem;" title="Assinante: ${escapeHtmlAttr(m.nome_assinante || "Não informado")}">
+            <i class="ph ph-pen-nib text-accent me-1"></i> ${escapeHtmlAttr(m.nome_assinante || "Não informado")}
+          </div>
+        </td>
+        <td class="text-end fw-bold text-${corClass} py-2 px-3 text-nowrap tabular-nums" style="font-size: 0.86rem;">
+          ${sinal} R$ ${fmtMoeda(m.valor)}
+        </td>
+        <td class="text-end py-2 px-3 text-nowrap" onclick="event.stopPropagation();">
+          ${!isEntrada ? `
+            <a href="/movimentacoes/comprovante/${m.id}" target="_blank" class="btn btn-sm btn-outline-secondary border-custom text-info py-1 px-2" style="font-size: 0.74rem;" title="Comprovante PDF">
+              <i class="ph ph-file-pdf"></i>
+            </a>
+          ` : ""}
+          <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-warning py-1 px-2 ms-1" style="font-size: 0.74rem;"
+                  onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('editarModal${m.id}')).show();" title="Editar">
+            <i class="ph ph-pencil-simple"></i>
+          </button>
+          <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-danger py-1 px-2 ms-1" style="font-size: 0.74rem;"
+                  onclick="bootstrap.Modal.getOrCreateInstance(document.getElementById('excluirModal${m.id}')).show();" title="Excluir">
+            <i class="ph ph-trash"></i>
+          </button>
+        </td>
+      </tr>
+      `;
+    })
+    .join("");
 
-                <!-- HISTÓRICO DE SALDO -->
-                <div class="col-12 col-sm-7 d-flex flex-column">
-                    <div class="bg-custom-darker p-3 rounded-3 border border-custom shadow-sm h-100 d-flex flex-column justify-content-center">
-                        <h6 class="text-white-50 fw-bold mb-2 text-center border-bottom border-custom pb-2" style="font-size: 0.7rem;">
-                            <i class="ph-bold ph-clock-counter-clockwise me-1"></i> Rastreio de Saldo
-                        </h6>
-                        <div class="d-flex align-items-center justify-content-around px-1">
-                            <div class="text-center">
-                                <span class="d-block text-muted fw-bold mb-1" style="font-size: 0.6rem; text-transform: uppercase;">Anterior</span>
-                                <span class="badge bg-custom-dark border border-custom text-white-50 px-2 py-1 shadow-sm" style="font-size: 0.75rem;">
-                                    R$ ${fmtMoeda(saldoAnt)}
-                                </span>
-                            </div>
-                            <div class="text-center px-1">
-                                <i class="ph-bold ph-arrow-right text-${corClass}"></i>
-                            </div>
-                            <div class="text-center">
-                                <span class="d-block text-muted fw-bold mb-1" style="font-size: 0.6rem; text-transform: uppercase;">Novo</span>
-                                <span class="badge bg-${corClass} text-white px-2 py-1 shadow-sm" style="font-size: 0.75rem;">
-                                    R$ ${fmtMoeda(saldoNov)}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+  const modais = movimentacoes
+    .map((m) => {
+      const isEntrada = m.tipo === "entrada";
+      const corClass = isEntrada ? "success" : "danger";
+      const sinal = isEntrada ? "+" : "-";
+
+      const saldoAnt = Number(m.saldo_anterior) || 0;
+      const saldoNov = Number(m.saldo_novo) || 0;
+
+      return `
+      <div class="modal fade" id="detalheModal${m.id}" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content erp-modal shadow-lg border-0">
+            <div class="modal-header border-custom">
+              <h6 class="modal-title fw-bold text-white" style="font-size: 0.9rem;">
+                <i class="ph-fill ph-receipt text-accent me-2"></i> Detalhes da Movimentação
+              </h6>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-
-            <!-- DESCRIÇÃO, OBSERVAÇÕES E REGISTRO -->
-            <div class="bg-custom-darker p-3 rounded-3 mb-3 border border-custom shadow-sm d-flex flex-column gap-3">
-                <div>
-                    <h6 class="fw-bold text-white mb-1" style="font-size:0.8rem;">Descrição:</h6>
-                    <p class="mb-0 text-white-50" style="font-size:0.8rem; word-break: break-word;">${m.descricao}</p>
+            <div class="modal-body p-4 bg-custom-dark">
+              <div class="row g-2 mb-3">
+                <div class="col-12 col-sm-5 d-flex flex-column">
+                  <div class="bg-custom-darker p-3 rounded border border-custom h-100 d-flex flex-column justify-content-center align-items-center text-center">
+                    <span class="badge bg-${corClass} bg-opacity-10 text-${corClass} border border-${corClass} border-opacity-50 mb-2 px-2 py-1" style="font-size:0.66rem; letter-spacing: 0.06em;">
+                      ${isEntrada ? "ENTRADA" : "SAÍDA"}
+                    </span>
+                    <h4 class="fw-bold text-${corClass} mb-1 tabular-nums">${sinal} R$ ${fmtMoeda(m.valor)}</h4>
+                    <p class="text-white-50 mb-0" style="font-size:0.74rem;"><i class="ph ph-calendar-blank me-1"></i> ${fmtData(m.data)}</p>
+                  </div>
                 </div>
+
+                <div class="col-12 col-sm-7 d-flex flex-column">
+                  <div class="bg-custom-darker p-3 rounded border border-custom h-100 d-flex flex-column justify-content-center">
+                    <h6 class="text-white-50 fw-bold mb-2 text-center border-bottom border-custom pb-2" style="font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em;">
+                      <i class="ph ph-clock-counter-clockwise me-1"></i> Rastreio de Saldo
+                    </h6>
+                    <div class="d-flex align-items-center justify-content-around px-1">
+                      <div class="text-center">
+                        <span class="d-block text-muted fw-bold mb-1" style="font-size: 0.6rem; text-transform: uppercase;">Anterior</span>
+                        <span class="badge bg-custom-dark border border-custom text-white-50 px-2 py-1 tabular-nums" style="font-size: 0.74rem;">
+                          R$ ${fmtMoeda(saldoAnt)}
+                        </span>
+                      </div>
+                      <div class="text-center px-1">
+                        <i class="ph-bold ph-arrow-right text-${corClass}"></i>
+                      </div>
+                      <div class="text-center">
+                        <span class="d-block text-muted fw-bold mb-1" style="font-size: 0.6rem; text-transform: uppercase;">Novo</span>
+                        <span class="badge bg-${corClass} ${isEntrada ? "text-dark" : "text-white"} fw-bold px-2 py-1 tabular-nums" style="font-size: 0.74rem;">
+                          R$ ${fmtMoeda(saldoNov)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bg-custom-darker p-3 rounded mb-3 border border-custom d-flex flex-column gap-2">
                 <div>
-                    <h6 class="fw-bold text-white mb-1" style="font-size:0.8rem;">Observações:</h6>
-                    <p class="mb-0 text-white-50" style="font-size:0.75rem; word-break: break-word;">${m.observacao || "Nenhuma observação registada."}</p>
+                  <span class="text-muted fw-bold text-uppercase d-block" style="font-size: 0.64rem; letter-spacing: 0.05em;">Descrição</span>
+                  <p class="mb-0 text-white" style="font-size:0.82rem; word-break: break-word;">${escapeHtmlAttr(m.descricao || "Sem descrição")}</p>
                 </div>
                 <div class="pt-2 border-top border-custom">
-                    <span class="fw-bold text-white" style="font-size:0.8rem;">Registrado por:</span>
-                    <span class="text-white-50 ms-1" style="font-size:0.75rem;"><i class="ph-bold ph-desktop text-accent mx-1"></i> ${m.responsavel || "Sistema"}</span>
+                  <span class="text-muted fw-bold text-uppercase d-block" style="font-size: 0.64rem; letter-spacing: 0.05em;">Observações</span>
+                  <p class="mb-0 text-white-50" style="font-size:0.76rem; word-break: break-word;">${escapeHtmlAttr(m.observacao || "Nenhuma observação registrada.")}</p>
                 </div>
-            </div>
+                <div class="pt-2 border-top border-custom d-flex align-items-center justify-content-between">
+                  <span class="text-muted fw-bold text-uppercase" style="font-size: 0.64rem; letter-spacing: 0.05em;">Registrado por</span>
+                  <span class="text-white-50" style="font-size:0.76rem;"><i class="ph ph-desktop text-accent me-1"></i> ${escapeHtmlAttr(m.responsavel || "Sistema")}</span>
+                </div>
+              </div>
 
-            <!-- ASSINATURA -->
-            <div class="border border-custom rounded-3 p-3 text-center bg-custom-darker shadow-sm">
-              <h6 class="fw-bold text-white mb-2" style="font-size:0.8rem;">Assinatura de: ${m.nome_assinante || "Não informado"}</h6>
-              ${m.assinatura_base64 
-                ? `<img src="${m.assinatura_base64}" alt="Assinatura" style="max-width: 100%; height: auto; max-height: 110px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 5px; filter: invert(1) brightness(2);">` 
-                : `<div class="text-muted py-2" style="font-size:0.75rem;"><i class="ph-bold ph-signature fa-2x opacity-25 mb-1"></i><br>Nenhuma assinatura capturada.</div>`
-              }
+              <div class="border border-custom rounded p-3 text-center bg-custom-darker">
+                <h6 class="fw-bold text-white mb-2" style="font-size:0.78rem;">Assinatura · ${escapeHtmlAttr(m.nome_assinante || "Não informado")}</h6>
+                ${
+                  m.assinatura_base64
+                    ? `<img src="${m.assinatura_base64}" alt="Assinatura" style="max-width: 100%; height: auto; max-height: 110px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 5px; filter: invert(1) brightness(2);">`
+                    : `<div class="text-muted py-2" style="font-size:0.75rem;"><i class="ph ph-signature fs-2 opacity-25 d-block mb-1"></i>Nenhuma assinatura capturada.</div>`
+                }
+              </div>
             </div>
-
-          </div>
-          <div class="modal-footer modal-footer-dark border-custom d-flex flex-nowrap gap-2">
-             ${!isEntrada ? `<a href="/movimentacoes/comprovante/${m.id}" target="_blank" class="btn btn-sm btn-outline-danger w-100 fw-bold"><i class="ph-bold ph-file-pdf me-1"></i> Comprovante</a>` : ''}
-             <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Fechar Detalhes</button>
+            <div class="modal-footer border-custom d-flex flex-nowrap gap-2">
+              ${!isEntrada ? `<a href="/movimentacoes/comprovante/${m.id}" target="_blank" class="btn btn-sm btn-outline-danger w-100 fw-bold"><i class="ph-bold ph-file-pdf me-1"></i> Comprovante PDF</a>` : ""}
+              <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Fechar</button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <div class="modal fade" id="editarModal${m.id}" tabindex="-1" data-bs-backdrop="static">
-      <div class="modal-dialog modal-dialog-centered">
-        <form method="POST" action="/movimentacoes/editar/${m.id}" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="prepararSubmissaoSimples(event, this, 'Registo Atualizado!')">
-          <div class="modal-header modal-header-dark border-custom">
-            <h6 class="modal-title fw-bold text-white"><i class="ph-fill ph-pencil-simple text-warning me-2"></i> Editar Registo</h6>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-          </div>
-          <div class="modal-body p-4 bg-custom-dark">
-            <div class="row g-3">
-              <div class="col-12 col-md-6">
-                <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.8rem;">Data</label>
-                <input type="date" name="data" class="form-control form-control-sm shadow-sm" value="${String(m.data).slice(0,10)}" required>
-              </div>
-              <div class="col-12 col-md-6">
-                <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.8rem;">Valor (R$)</label>
-                <input type="text" name="valor" class="form-control form-control-sm mask-moeda shadow-sm" oninput="maskMoeda(this)" value="${fmtMoeda(m.valor)}" required>
-              </div>
-              <div class="col-12">
-                <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.8rem;">Nome de quem ${isEntrada ? 'entregou' : 'retirou'}</label>
-                <input type="text" name="nome_assinante" class="form-control form-control-sm shadow-sm" value="${m.nome_assinante || ""}" required placeholder="Nome do assinante">
-              </div>
-              <div class="col-12">
-                <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.8rem;">Descrição</label>
-                <input type="text" name="descricao" class="form-control form-control-sm shadow-sm" value="${m.descricao}" required>
-              </div>
-              <div class="col-12">
-                <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.8rem;">Observações</label>
-                <textarea name="observacao" class="form-control form-control-sm shadow-sm" rows="2">${m.observacao || ""}</textarea>
+      <div class="modal fade" id="editarModal${m.id}" tabindex="-1" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered">
+          <form method="POST" action="/movimentacoes/editar/${m.id}" class="modal-content erp-modal shadow-lg border-0" onsubmit="prepararSubmissaoSimples(event, this, 'Registro Atualizado!')">
+            <div class="modal-header border-custom">
+              <h6 class="modal-title fw-bold text-white" style="font-size: 0.88rem;"><i class="ph-fill ph-pencil-simple text-warning me-2"></i> Editar Movimentação</h6>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4 bg-custom-dark">
+              <div class="row g-3">
+                <div class="col-12 col-md-6">
+                  <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.76rem;">Data</label>
+                  <input type="date" name="data" class="form-control form-control-sm" value="${String(m.data).slice(0, 10)}" required>
+                </div>
+                <div class="col-12 col-md-6">
+                  <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.76rem;">Valor (R$)</label>
+                  <input type="text" name="valor" class="form-control form-control-sm mask-moeda tabular-nums fw-bold text-${corClass}" oninput="maskMoeda(this)" value="${fmtMoeda(m.valor)}" required>
+                </div>
+                <div class="col-12">
+                  <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.76rem;">Nome de quem ${isEntrada ? "entregou" : "retirou"}</label>
+                  <input type="text" name="nome_assinante" class="form-control form-control-sm" value="${escapeHtmlAttr(m.nome_assinante || "")}" required placeholder="Nome do assinante">
+                </div>
+                <div class="col-12">
+                  <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.76rem;">Descrição</label>
+                  <input type="text" name="descricao" class="form-control form-control-sm" value="${escapeHtmlAttr(m.descricao || "")}" required>
+                </div>
+                <div class="col-12">
+                  <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.76rem;">Observações</label>
+                  <textarea name="observacao" class="form-control form-control-sm" rows="2">${escapeHtmlAttr(m.observacao || "")}</textarea>
+                </div>
               </div>
             </div>
-          </div>
-          <div class="modal-footer modal-footer-dark border-custom d-flex flex-nowrap">
-             <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
-             <button type="submit" class="btn btn-sm btn-primary w-100 fw-bold shadow-sm text-dark"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div class="modal fade" id="excluirModal${m.id}" tabindex="-1" data-bs-backdrop="static">
-      <div class="modal-dialog modal-sm modal-dialog-centered">
-        <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
-          <form method="POST" action="/movimentacoes/excluir/${m.id}" onsubmit="prepararSubmissaoSimples(event, this, 'Registo Excluído!')">
-            <div class="modal-body text-center p-4 bg-custom-darker">
-              <i class="ph-fill ph-warning-circle fa-3x text-danger mb-3"></i>
-              <h6 class="fw-bold text-white mb-2" style="font-size: 0.9rem;">Excluir este registo?</h6>
-              <p class="text-muted mb-0" style="font-size:0.8rem;">Esta ação é irreversível e afetará o saldo.</p>
-            </div>
-            <div class="modal-footer modal-footer-dark border-0 justify-content-center d-flex flex-nowrap">
-              <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Não</button>
-              <button type="submit" class="btn btn-sm btn-danger w-100 fw-bold shadow-sm">Sim, Excluir</button>
+            <div class="modal-footer border-custom d-flex flex-nowrap">
+              <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
+              <button type="submit" class="btn btn-sm btn-primary w-100 fw-bold text-dark"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar</button>
             </div>
           </form>
         </div>
       </div>
-    </div>
-  `}).join("");
+
+      <div class="modal fade" id="excluirModal${m.id}" tabindex="-1" data-bs-backdrop="static">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+          <div class="modal-content erp-modal border-0 shadow-lg">
+            <form method="POST" action="/movimentacoes/excluir/${m.id}" onsubmit="prepararSubmissaoSimples(event, this, 'Registro Excluído!')">
+              <div class="modal-body text-center p-4 bg-custom-darker">
+                <i class="ph-fill ph-warning-circle text-danger mb-3" style="font-size: 3rem;"></i>
+                <h6 class="fw-bold text-white mb-2" style="font-size: 0.9rem;">Excluir este registro?</h6>
+                <p class="text-muted mb-0" style="font-size:0.78rem;">Esta ação é irreversível e recalculará o saldo do caixa.</p>
+              </div>
+              <div class="modal-footer border-0 justify-content-center d-flex flex-nowrap">
+                <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Não</button>
+                <button type="submit" class="btn btn-sm btn-danger w-100 fw-bold">Sim, Excluir</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      `;
+    })
+    .join("");
 
   const qsParams = [];
-  if (filtros.data_inicio) qsParams.push(`data_inicio=${filtros.data_inicio}`);
-  if (filtros.data_fim) qsParams.push(`data_fim=${filtros.data_fim}`);
-  if (filtros.tipo) qsParams.push(`tipo=${filtros.tipo}`);
-  const baseQueryString = qsParams.length > 0 ? '&' + qsParams.join('&') : '';
+  if (filtros.data_inicio) qsParams.push(`data_inicio=${encodeURIComponent(filtros.data_inicio)}`);
+  if (filtros.data_fim) qsParams.push(`data_fim=${encodeURIComponent(filtros.data_fim)}`);
+  if (filtros.tipo) qsParams.push(`tipo=${encodeURIComponent(filtros.tipo)}`);
+  const baseQueryString = qsParams.length > 0 ? "&" + qsParams.join("&") : "";
 
   const pageLinks = (() => {
-    const delta = 2; 
-    let paginas = [];
+    const delta = 2;
+    const paginas = [];
     let ultima;
-    let html = '';
+    let html = "";
 
     for (let i = 1; i <= totalPages; i++) {
       if (i === 1 || i === totalPages || (i >= page - delta && i <= page + delta)) {
@@ -242,7 +273,7 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       }
     }
 
-    paginas.forEach(p => {
+    paginas.forEach((p) => {
       if (ultima) {
         if (p - ultima === 2) {
           html += `<li class="page-item"><a class="page-link" href="/entradas-saidas?page=${ultima + 1}${baseQueryString}" onclick="navegarPagina(event, this.href)">${ultima + 1}</a></li>`;
@@ -250,51 +281,54 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
           html += `<li class="page-item disabled"><span class="page-link border-0">...</span></li>`;
         }
       }
-      html += `<li class="page-item ${p === page ? "active" : ""}"><a class="page-link" href="/entradas-saidas?page=${p}${baseQueryString}" onclick="navegarPagina(event, this.href)">${p}</a></li>`;
+      html += `<li class="page-item ${p === page ? "active" : ""}"><a class="page-link ${p === page ? "fw-bold" : ""}" href="/entradas-saidas?page=${p}${baseQueryString}" onclick="navegarPagina(event, this.href)">${p}</a></li>`;
       ultima = p;
     });
 
     return html;
   })();
 
-  const paginacaoHtml = totalPages > 1 ? `
-    <nav aria-label="Paginação" class="mt-4">
-      <ul class="pagination pagination-sm justify-content-center mb-4">
-        <li class="page-item ${page <= 1 ? "disabled" : ""}">
-          <a class="page-link" href="/entradas-saidas?page=${page - 1}${baseQueryString}" onclick="navegarPagina(event, this.href)">&laquo;</a>
-        </li>
-        ${pageLinks}
-        <li class="page-item ${page >= totalPages ? "disabled" : ""}">
-          <a class="page-link" href="/entradas-saidas?page=${page + 1}${baseQueryString}" onclick="navegarPagina(event, this.href)">&raquo;</a>
-        </li>
-      </ul>
-    </nav>
-  ` : "";
+  const paginacaoHtml =
+    totalPages > 1
+      ? `
+      <nav aria-label="Paginação" class="mt-3">
+        <ul class="pagination pagination-sm justify-content-center mb-4">
+          <li class="page-item ${page <= 1 ? "disabled" : ""}">
+            <a class="page-link" href="/entradas-saidas?page=${page - 1}${baseQueryString}" onclick="navegarPagina(event, this.href)">&laquo;</a>
+          </li>
+          ${pageLinks}
+          <li class="page-item ${page >= totalPages ? "disabled" : ""}">
+            <a class="page-link" href="/entradas-saidas?page=${page + 1}${baseQueryString}" onclick="navegarPagina(event, this.href)">&raquo;</a>
+          </li>
+        </ul>
+      </nav>
+      `
+      : "";
 
   const menuHTML = menuLateral(user, "/entradas-saidas");
 
   const modalImprimirComprovanteHtml = `
   <div class="modal fade" id="modalImprimirComprovante" tabindex="-1" data-bs-backdrop="static">
     <div class="modal-dialog modal-dialog-centered modal-sm">
-      <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
-        <div class="modal-header bg-custom-darker border-0 pb-0 pt-4 px-4">
+      <div class="modal-content erp-modal border-0 shadow-lg">
+        <div class="modal-header border-0 pb-0 pt-3 px-3">
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
         </div>
-        <div class="modal-body text-center p-5 pt-2">
-          <div class="mb-4">
-             <div class="d-inline-flex align-items-center justify-content-center bg-danger bg-opacity-10 rounded-circle shadow-sm" style="width: 80px; height: 80px; border: 1px solid rgba(220,53,69,0.3);">
-                 <i class="ph-fill ph-file-pdf fa-2x text-danger"></i>
-             </div>
+        <div class="modal-body text-center p-4 pt-2 bg-custom-darker">
+          <div class="mb-3">
+            <div class="d-inline-flex align-items-center justify-content-center bg-danger bg-opacity-10 rounded-circle" style="width: 72px; height: 72px; border: 1px solid rgba(220,53,69,0.35);">
+              <i class="ph-fill ph-file-pdf text-danger" style="font-size: 2rem;"></i>
+            </div>
           </div>
-          <h5 class="fw-bold text-white mb-3">Retirada Registada</h5>
-          <p class="text-white-50 mb-4" style="font-size:0.85rem; line-height: 1.5;">Deseja gerar o comprovante em PDF com a assinatura do recebedor agora?</p>
-          <div class="d-flex flex-column gap-2 mt-2">
-             <a href="#" target="_blank" id="btnImprimirComprovanteModal" class="btn btn-danger fw-bold shadow-sm" onclick="bootstrap.Modal.getInstance(document.getElementById('modalImprimirComprovante')).hide();">
-                 <i class="ph-bold ph-file-pdf me-1"></i> Gerar Comprovante
-             </a>
-             <button type="button" class="btn btn-outline-secondary border-custom text-white-50 fw-bold" data-bs-dismiss="modal">
-                 Agora Não
-             </button>
+          <h6 class="fw-bold text-white mb-2">Retirada Registrada</h6>
+          <p class="text-white-50 mb-4" style="font-size:0.8rem; line-height: 1.45;">Deseja gerar o comprovante em PDF com a assinatura do recebedor agora?</p>
+          <div class="d-flex flex-column gap-2">
+            <a href="#" target="_blank" id="btnImprimirComprovanteModal" class="btn btn-sm btn-danger fw-bold" onclick="bootstrap.Modal.getInstance(document.getElementById('modalImprimirComprovante')).hide();">
+              <i class="ph-bold ph-file-pdf me-1"></i> Gerar Comprovante PDF
+            </a>
+            <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white-50 fw-bold" data-bs-dismiss="modal">
+              Agora Não
+            </button>
           </div>
         </div>
       </div>
@@ -313,87 +347,265 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <style>
-      /* Scrollbars Globais (Dark & Green) */
-      ::-webkit-scrollbar { width: 5px; height: 5px; }
-      ::-webkit-scrollbar-track { background: transparent; }
-      ::-webkit-scrollbar-thumb { background: rgba(8, 192, 104, 0.3); border-radius: 10px; }
-      ::-webkit-scrollbar-thumb:hover { background: rgba(8, 192, 104, 0.7); }
-      html, body, .content, .table-responsive, .modal-body, .offcanvas-body { scrollbar-width: thin; scrollbar-color: rgba(8, 192, 104, 0.3) transparent; }
-
-      /* TEMA ESCURO GLOBAL */
       :root {
-          --bg-color: #151515;
-          --surface-color: #1f1f1f;
-          --verde-ecoflow: #08c068;
-          --verde-hover: #06a056;
+        --bg-main: #151515;
+        --surface-main: #1f1f1f;
+        --surface-card: #242424;
+        --surface-elevated: #2a2a2a;
+        --accent: #08c068;
+        --accent-hover: #06a055;
       }
 
-      body { display: flex; height: 100vh; margin: 0; background-color: var(--bg-color); color: #e0e0e0; font-family: 'Segoe UI', sans-serif; }
-      
-      .sidebar { width: 240px; background-color: var(--surface-color); border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; }
-      .content { flex: 1; padding: 24px; overflow-y: auto; background-color: var(--bg-color); scrollbar-width: none; -ms-overflow-style: none; }
-      .content::-webkit-scrollbar { display: none; }
-      
+      body { display: flex; height: 100vh; margin: 0; background-color: var(--bg-main); color: #ffffff; overflow: hidden; }
+      .sidebar { width: 240px; background-color: var(--surface-main); border-right: 1px solid rgba(255,255,255,0.05); color: white; padding: 20px; display: flex; flex-direction: column; }
+      .content { flex: 1; padding: 20px 24px 60px 24px; overflow-y: auto; position: relative; background-color: var(--bg-main); }
+
       .bg-custom-dark { background-color: #2a2a2a !important; }
-      .bg-custom-darker { background-color: #222222 !important; }
-      .bg-surface { background-color: var(--surface-color) !important; }
+      .bg-custom-darker { background-color: #202020 !important; }
       .border-custom { border-color: rgba(255,255,255,0.08) !important; border-width: 1px; }
-      .text-accent { color: var(--verde-ecoflow) !important; }
-      .bg-verde { background-color: var(--verde-ecoflow) !important; color: #1f1f1f !important; }
+      .text-accent { color: var(--accent) !important; }
+      .text-dark { color: #151515 !important; }
+      .text-muted { color: rgba(255,255,255,0.52) !important; }
+      .tabular-nums { font-variant-numeric: tabular-nums; }
 
-      .btn-primary, .btn-success { background-color: var(--verde-ecoflow); border-color: var(--verde-ecoflow); color: #1f1f1f; }
-      .btn-primary:hover, .btn-success:hover, .btn-primary:active, .btn-success:active { background-color: var(--verde-hover) !important; border-color: var(--verde-hover) !important; color: #1f1f1f !important; }
-      
-      .btn-outline-secondary { color: rgba(255,255,255,0.6); border-color: rgba(255,255,255,0.2); }
-      .btn-outline-secondary:hover { background-color: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.3); }
+      .btn-primary, .btn-success { background-color: var(--accent); border-color: var(--accent); color: #151515; }
+      .btn-primary:hover, .btn-success:hover, .btn-primary:active, .btn-success:active { background-color: var(--accent-hover) !important; border-color: var(--accent-hover) !important; color: #ffffff !important; }
+      .btn-outline-secondary { color: rgba(255,255,255,0.72); border-color: rgba(255,255,255,0.14); }
+      .btn-outline-secondary:hover { background-color: rgba(255,255,255,0.08); color: #fff; border-color: rgba(255,255,255,0.24); }
 
-      .form-control, .form-select, .input-group-text { background-color: #222; border: 1px solid rgba(255,255,255,0.1); color: #fff; font-size: 0.8rem; }
-      .form-control:focus, .form-select:focus { background-color: #2a2a2a; border-color: var(--verde-ecoflow); color: #fff; box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.25); }
-      .input-group-text { background-color: #2a2a2a; color: rgba(255,255,255,0.6); }
+      .form-control, .form-select, .input-group-text { background-color: #1c1c1c; border: 1px solid rgba(255,255,255,0.1); color: #fff !important; font-size: 0.8rem; }
+      .form-control:focus, .form-select:focus { background-color: #242424; border-color: var(--accent); color: #fff !important; box-shadow: 0 0 0 0.2rem rgba(8, 192, 104, 0.2); }
+      .form-control::placeholder { color: rgba(255,255,255,0.38) !important; }
+      .input-group-text { background-color: #242424; color: rgba(255,255,255,0.6) !important; }
+      input[type="date"] { color-scheme: dark; }
 
-      .erp-modal { border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background-color: #2a2a2a; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-      .modal-header-dark { background-color: #151515; border-bottom: 1px solid rgba(255,255,255,0.05); }
-      .modal-footer-dark { background-color: #151515; border-top: 1px solid rgba(255,255,255,0.05); }
-      
-      .signature-pad { border: 2px dashed rgba(255,255,255,0.2); border-radius: 8px; background-color: #e0e0e0; cursor: crosshair; width: 100%; height: 180px; touch-action: none; }
-
-      .table { --bs-table-bg: transparent; --bs-table-color: #fff; --bs-table-hover-bg: rgba(255,255,255,0.06); --bs-table-hover-color: #fff; color: #fff; margin-bottom: 0; }
-      .table thead th { background-color: #222 !important; color: rgba(255,255,255,0.6) !important; border-bottom: 1px solid rgba(255,255,255,0.1) !important; font-weight: 600; }
-      .table tbody td { border-bottom: 1px solid rgba(255,255,255,0.05) !important; background-color: transparent !important; color: #fff !important; }
-      .table-hover-row { transition: background-color 0.2s ease; }
-      .table-hover-row:hover > td, .table-hover-row:hover > * { background-color: rgba(255,255,255,0.06) !important; color: #fff !important; box-shadow: inset 0 0 0 9999px rgba(255, 255, 255, 0.03); }
-
-      .pagination .page-link { background-color: #222; border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.6); }
-      .pagination .page-item.active .page-link { background-color: var(--verde-ecoflow); border-color: var(--verde-ecoflow); color: #1f1f1f !important; }
-      .pagination .page-link:hover { background-color: #2a2a2a; color: #fff; }
-      .pagination .page-item.disabled .page-link { background-color: #1f1f1f; color: rgba(255,255,255,0.3); border-color: rgba(255,255,255,0.05); }
-
-      /* ANIMAÇÃO DE ENTRADA E SAÍDA DO TOAST */
-      .toast { transform: translateX(120%); transition: transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.4s ease !important; background-color: #2a2a2a !important; color: #fff !important; border: 1px solid rgba(255,255,255,0.08) !important; }
-      .toast.showing, .toast.show { transform: translateX(0); }
-      .toast-timer { height: 4px; background: var(--verde-ecoflow); width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: left; }
-      @keyframes shrinkToast { from { width: 100%; } to { width: 0%; } }
-
-      /* ANIMAÇÃO DE ENTRADA E SAÍDA DOS MODAIS */
-      .modal.fade .modal-dialog { transform: scale(0.85) translateY(30px); transition: transform 0.4s cubic-bezier(0.25, 0.8, 0.25, 1) !important; }
-      .modal.show .modal-dialog { transform: scale(1) translateY(0); }
-
-      /* Botão de ajuda inline no cabeçalho */
-      .btn-ajuda-inline {
-          background-color: transparent;
-          color: rgba(255,255,255,0.4);
-          border: none;
-          padding: 0 5px;
-          margin-left: 8px;
-          font-size: 1.1rem;
-          transition: color 0.2s ease, transform 0.2s ease;
+      /* =====================================================================
+         HERO FINANCEIRO + PARALLAX
+      ===================================================================== */
+      .financeiro-hero {
+        position: relative;
+        overflow: hidden;
+        border-radius: 10px;
+        border: 1px solid rgba(255,255,255,0.08);
+        background-color: #1a1a1a;
+        padding: 26px 26px 22px 26px;
+        margin-bottom: 20px;
       }
-      .btn-ajuda-inline:hover { color: #08c068; }
-      .btn-ajuda-inline:active { transform: scale(0.9); }
+      .hero-parallax-bg {
+        position: absolute;
+        top: -36px;
+        left: 0;
+        right: 0;
+        bottom: -36px;
+        z-index: 0;
+        pointer-events: none;
+        will-change: transform;
+        transform: translate3d(0, 0, 0);
+        background-color: #171717;
+        background-image:
+          radial-gradient(640px circle at 92% 10%, rgba(8, 192, 104, 0.22), transparent 62%),
+          radial-gradient(460px circle at 8% 100%, rgba(220, 53, 69, 0.1), transparent 58%),
+          linear-gradient(135deg, rgba(255,255,255,0.03) 0%, transparent 48%, rgba(8,192,104,0.05) 100%),
+          radial-gradient(rgba(255,255,255,0.07) 1px, transparent 1px);
+        background-size: auto, auto, auto, 22px 22px;
+      }
+      .hero-gradient-mask {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background: linear-gradient(180deg, rgba(16,16,16,0.22) 0%, rgba(16,16,16,0.84) 100%);
+      }
+      .financeiro-hero-inner {
+        position: relative;
+        z-index: 2;
+      }
+      .hero-eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.66rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent);
+        background: rgba(8, 192, 104, 0.1);
+        border: 1px solid rgba(8, 192, 104, 0.25);
+        padding: 4px 10px;
+        border-radius: 4px;
+      }
+      .hero-month-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: rgba(255,255,255,0.75);
+        background: rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.08);
+        padding: 4px 10px;
+        border-radius: 4px;
+      }
+      .hero-title {
+        font-size: 1.55rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: #fff;
+        margin: 0;
+      }
+      .hero-subtitle {
+        font-size: 0.82rem;
+        color: rgba(255,255,255,0.62);
+        margin: 4px 0 0 0;
+      }
+      .hero-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 20px;
+        padding-top: 16px;
+        border-top: 1px solid rgba(255,255,255,0.08);
+      }
+      .hero-kpi-card {
+        background: rgba(20, 20, 20, 0.72);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 6px;
+        padding: 13px 15px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 8px;
+        transition: border-color 0.2s ease, background-color 0.2s ease;
+      }
+      .hero-kpi-card:hover {
+        border-color: rgba(8, 192, 104, 0.35);
+        background: rgba(26, 26, 26, 0.88);
+      }
+      .hero-kpi-card.kpi-caixa {
+        border-left: 3px solid var(--accent);
+        background: rgba(8, 192, 104, 0.06);
+      }
+      .hero-kpi-card.kpi-saidas {
+        border-left: 3px solid rgba(220, 53, 69, 0.75);
+      }
+      .hero-kpi-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .hero-kpi-label {
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: rgba(255,255,255,0.52);
+        font-weight: 600;
+      }
+      .hero-kpi-value {
+        font-size: 1.2rem;
+        font-weight: 700;
+        color: #fff;
+        line-height: 1.2;
+      }
+      .hero-kpi-sub {
+        font-size: 0.68rem;
+        color: rgba(255,255,255,0.48);
+      }
+      .hero-kpi-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1rem;
+        flex-shrink: 0;
+        background: rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.06);
+      }
+      .fluxo-ratio-bar {
+        display: flex;
+        height: 5px;
+        border-radius: 99px;
+        overflow: hidden;
+        background: rgba(255,255,255,0.08);
+        gap: 2px;
+      }
+      .fluxo-ratio-in { background-color: var(--accent); height: 100%; }
+      .fluxo-ratio-out { background-color: #dc3545; height: 100%; }
 
-      .hover-verde:hover { color: var(--verde-ecoflow) !important; }
-      
-      /* APPLE STYLE SPINNER LOADER (DARK THEME) */
+      /* =====================================================================
+         PAINÉIS FINANCEIROS (GRÁFICO E EXTRATO)
+      ===================================================================== */
+      .section-panel {
+        background-color: var(--surface-main);
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .section-toolbar {
+        padding: 14px 18px;
+        border-bottom: 1px solid rgba(255,255,255,0.07);
+        background-color: #1c1c1c;
+      }
+
+      .table {
+        --bs-table-bg: transparent;
+        --bs-table-color: #fff;
+        --bs-table-hover-bg: rgba(255,255,255,0.05);
+        --bs-table-hover-color: #fff;
+        color: #fff;
+        margin-bottom: 0;
+      }
+      .table thead th {
+        background-color: #1b1b1b !important;
+        color: rgba(255,255,255,0.55) !important;
+        border-bottom: 1px solid rgba(255,255,255,0.08) !important;
+        font-weight: 600;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .table tbody td {
+        border-bottom: 1px solid rgba(255,255,255,0.05) !important;
+        background-color: transparent !important;
+        color: #fff !important;
+      }
+      .table-hover-row { transition: background-color 0.18s ease; }
+      .table-hover-row:hover > td { background-color: rgba(255,255,255,0.04) !important; }
+
+      .erp-modal { border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background-color: #242424; color: #fff; box-shadow: 0 12px 32px rgba(0,0,0,0.55); }
+      .erp-modal .modal-header { border-bottom: 1px solid rgba(255,255,255,0.08); background-color: #1b1b1b !important; }
+      .erp-modal .modal-footer { border-top: 1px solid rgba(255,255,255,0.08); background-color: #1b1b1b !important; }
+
+      .signature-pad {
+        border: 2px dashed rgba(255,255,255,0.22);
+        border-radius: 6px;
+        background-color: #e6e6e6;
+        cursor: crosshair;
+        width: 100%;
+        height: 170px;
+        touch-action: none;
+        display: block;
+      }
+
+      .pagination .page-link { background-color: #1f1f1f; border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.65); }
+      .pagination .page-item.active .page-link { background-color: var(--accent); border-color: var(--accent); color: #151515 !important; }
+      .pagination .page-link:hover { background-color: #2a2a2a; color: #fff; }
+      .pagination .page-item.disabled .page-link { background-color: #171717; color: rgba(255,255,255,0.3); border-color: rgba(255,255,255,0.05); }
+
+      .btn-ajuda-inline {
+        background-color: transparent;
+        color: rgba(255,255,255,0.45);
+        border: none;
+        padding: 0 4px;
+        font-size: 1.1rem;
+        line-height: 1;
+        transition: color 0.2s ease;
+      }
+      .btn-ajuda-inline:hover { color: var(--accent); }
+
+      /* APPLE SPINNER LOCAL */
       .apple-spinner { display: inline-block; width: 24px; height: 24px; position: relative; }
       .apple-spinner div { transform-origin: 12px 12px; animation: apple-spinner 1.2s linear infinite; }
       .apple-spinner div:after { content: " "; display: block; position: absolute; top: 0; left: 11px; width: 2.5px; height: 6px; border-radius: 20%; background: #08c068; }
@@ -411,25 +623,43 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       .apple-spinner div:nth-child(12) { transform: rotate(330deg); animation-delay: 0s; }
       @keyframes apple-spinner { 0% { opacity: 1; } 100% { opacity: 0.15; } }
 
-      .local-spinner-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: #222222; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: inherit; opacity: 0; animation: fadeInOverlay 0.2s forwards; }
-      @keyframes fadeInOverlay { to { opacity: 1; } }
+      .local-spinner-overlay {
+        position: absolute;
+        inset: 0;
+        background-color: rgba(24, 24, 24, 0.88);
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border-radius: inherit;
+      }
 
-      /* TOUR POPOVER STYLES */
-      .tour-popover { border: 1px solid #08c068 !important; --bs-popover-bg: #2a2a2a; --bs-popover-header-bg: #222; --bs-popover-header-color: #fff; --bs-popover-body-color: rgba(255,255,255,0.8); z-index: 1070 !important; }
+      /* TOUR POPOVER */
+      .tour-popover { border: 1px solid #08c068 !important; --bs-popover-bg: #2a2a2a; --bs-popover-header-bg: #1f1f1f; --bs-popover-header-color: #fff; --bs-popover-body-color: rgba(255,255,255,0.82); z-index: 1070 !important; }
       .tour-popover .popover-header { font-size: 0.85rem; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,0.1); }
-      .tour-popover .popover-arrow::after { border-bottom-color: #222 !important; border-top-color: #2a2a2a !important; }
+      .tour-popover .popover-arrow::after { border-bottom-color: #1f1f1f !important; border-top-color: #2a2a2a !important; }
       .tour-highlight { position: relative !important; z-index: 1060 !important; pointer-events: none !important; box-shadow: 0 0 15px rgba(8, 192, 104, 0.4), 0 0 0 2px #08c068 !important; border-radius: inherit; }
       .tour-highlight-parent { position: relative !important; z-index: 1056 !important; }
 
+      .toast-timer { height: 4px; background: var(--accent); width: 100%; position: absolute; bottom: 0; left: 0; transform-origin: left; }
       .offcanvas { background-color: #1f1f1f !important; }
 
+      @media (max-width: 1199.98px) {
+        .hero-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
       @media (max-width: 767.98px) {
-        body { flex-direction: column; } .sidebar { display: none; } .content { width: 100%; padding: 16px; }
+        body { flex-direction: column; }
+        .sidebar { display: none; }
+        .content { width: 100%; padding: 14px 14px 60px 14px; }
+        .financeiro-hero { padding: 18px; }
+        .hero-title { font-size: 1.25rem; }
+        .hero-kpi-grid { grid-template-columns: 1fr; }
       }
     </style>
   </head>
   <body>
-    
+
     <div class="sidebar d-none d-md-flex">
       <div class="text-center mb-4 mt-2"><img src="/img/logo-branca.png" class="img-fluid" style="max-width:130px;"></div>
       <div class="flex-grow-1">${menuHTML}</div>
@@ -443,286 +673,335 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       <div class="offcanvas-body">
         <div class="text-center mb-4 mt-2"><img src="/img/logo.png" class="img-fluid" style="max-width:140px;"></div>
         ${menuHTML}
-        <hr class="border-custom mt-4">
-        <a href="/logout" class="text-danger mt-2" style="font-size: 0.85rem;"><i class="ph-bold ph-sign-out me-2"></i>Sair do Sistema</a>
       </div>
     </div>
 
-    <div class="content">
-      <div class="d-flex align-items-center justify-content-between mb-3 gap-3">
-        <div class="d-flex align-items-center gap-3">
-          <button class="btn btn-sm btn-outline-secondary border-custom d-md-none hover-verde" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu"><i class="ph-bold ph-list text-white"></i></button>
-          <div>
-            <div class="d-flex align-items-center">
-                <h4 class="mb-0 fw-bold text-white"><i class="ph-fill ph-money text-white-50 me-2"></i>Entradas e Saídas</h4>
-                <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
+    <div class="content" id="mainScrollContent">
+
+      <!-- HERO FINANCEIRO COM PARALLAX -->
+      <section class="financeiro-hero shadow-sm position-relative" id="painel-resumo-container">
+        <div class="hero-parallax-bg" id="heroParallaxBg" aria-hidden="true"></div>
+        <div class="hero-gradient-mask" aria-hidden="true"></div>
+
+        <div class="financeiro-hero-inner">
+          <div class="d-flex align-items-start justify-content-between flex-wrap gap-3">
+            <div class="d-flex align-items-start gap-3">
+              <button class="btn btn-sm btn-outline-secondary border-custom d-md-none mt-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" id="btn-tour-menu">
+                <i class="ph-bold ph-list text-white"></i>
+              </button>
+              <div>
+                <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                  <span class="hero-eyebrow"><i class="ph-fill ph-wallet"></i> Financeiro · Fluxo de Caixa</span>
+                  <span class="hero-month-pill"><i class="ph ph-calendar-blank text-accent"></i> ${mesAtualStr}</span>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                  <h1 class="hero-title">Entradas e Saídas</h1>
+                  <button type="button" class="btn-ajuda-inline" id="btnAjudaTour" onclick="toggleTourMode()" title="Como funciona esta tela?">
                     <i class="ph-fill ph-question"></i>
-                </button>
-            </div>
-            <span class="text-white-50 d-none d-sm-block mt-1" style="font-size:0.75rem;">Controle financeiro e assinaturas</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="row g-3 mb-3">
-        
-        <div class="col-12 col-xl-5 position-relative" id="painel-resumo-container">
-          <div class="bg-custom-darker p-3 rounded-3 shadow-sm border border-custom h-100 d-flex flex-column" id="tour-resumo">
-            
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-              
-              <div class="d-flex align-items-center gap-2">
-                <h6 class="mb-0 text-white-50" style="font-size:0.85rem;"><i class="ph-bold ph-list-bullets me-1"></i> Resumo Financeiro</h6>
-                <span class="badge bg-custom-dark border border-custom text-accent shadow-sm" style="background-color: rgba(8,192,104,0.1) !important;">${mesAtualStr}</span>
-              </div>
-              
-              <div class="d-flex gap-3 align-items-center w-100 w-md-auto flex-wrap justify-content-start">
-                
-                <div class="d-flex align-items-center gap-2 pe-2 d-none d-sm-flex">
-                   <button type="button" id="btnToggleVisibilidade" class="btn btn-link text-white-50 p-0 shadow-none hover-verde" onclick="toggleVisibilidadeFinanceira()" title="Mostrar/Ocultar Valores">
-                       <i class="ph-bold ph-eye-slash" id="iconeVisibilidade"></i>
-                   </button>
-                   <div class="text-end">
-                       <span class="text-white-50 fw-bold" style="font-size: 0.75rem;">Total em Caixa</span><br>
-                       <strong class="text-${corTotal} valor-financeiro" style="font-size: 1.5rem;" data-valor="${sinalTotal ? sinalTotal + ' ' : ''}R$ ${fmtMoeda(displayTotalCaixa)}">R$ ****</strong>
-                   </div>
+                  </button>
                 </div>
-              
-                <div class="text-end border-end border-custom pe-3 d-none d-lg-block pt-2">
-                   <span class="text-white-50 fw-bold" style="font-size: 0.70rem;">Entradas</span><br>
-                   <strong class="text-accent valor-financeiro" style="font-size: 0.80rem;" data-valor="+ R$ ${fmtMoeda(totalEntradas)}">R$ ****</strong>
-                </div>
-
-                <div class="text-end border-end border-custom pe-3 d-none d-sm-block pt-2">
-                   <span class="text-white-50 fw-bold" style="font-size: 0.70rem;">Saídas</span><br>
-                   <strong class="text-danger valor-financeiro" style="font-size: 0.80rem;" data-valor="- R$ ${fmtMoeda(totalSaidas)}">R$ ****</strong>
-                </div>
-
-                <div class="d-flex gap-2">
-                    <button class="btn btn-success shadow-sm flex-grow-1 flex-sm-grow-0 py-1 px-2 fw-bold text-dark border-0" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#novaEntradaModal" id="tour-entrada">
-                        <i class="ph-bold ph-arrow-down me-1"></i> Entrada
-                    </button>
-                    <button class="btn btn-danger shadow-sm flex-grow-1 flex-sm-grow-0 py-1 px-2 fw-bold border-0" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#novaSaidaModal" id="tour-saida">
-                        <i class="ph-bold ph-arrow-up me-1"></i> Retirada
-                    </button>
-                    <button class="btn btn-outline-secondary border-custom text-white shadow-sm py-1 px-2 flex-grow-1 flex-sm-grow-0 hover-verde" style="font-size: 0.75rem;" data-bs-toggle="modal" data-bs-target="#modalRelatorio" title="Exportar para Excel" id="tour-relatorio">
-                        <i class="ph-bold ph-file-xls me-1 text-accent"></i> Relatório
-                    </button>
-                </div>
+                <p class="hero-subtitle">Acompanhe o saldo em caixa, fluxo diário/mensal e recibos com assinatura digital.</p>
               </div>
             </div>
 
-            <form id="formFiltro" class="row g-2 align-items-end mt-2 border-top border-custom pt-2" method="GET" action="/entradas-saidas" onsubmit="prepararBuscaSimples(event, this, 'Filtros Aplicados!')">
-                <div class="col-12 col-md-6 col-xxl-3" id="tour-filtro">
-                    <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Período De</label>
-                    <input type="date" name="data_inicio" class="form-control form-control-sm shadow-sm" value="${filtros.data_inicio || ''}">
+            <div class="d-flex align-items-center flex-wrap gap-2">
+              <button type="button" id="btnToggleVisibilidade" class="btn btn-sm btn-outline-secondary border-custom text-white px-2" onclick="toggleVisibilidadeFinanceira()" title="Mostrar / Ocultar Valores">
+                <i class="ph-bold ph-eye-slash" id="iconeVisibilidade"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-primary fw-bold px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#novaEntradaModal" id="tour-entrada">
+                <i class="ph-bold ph-arrow-down-left me-1"></i> Entrada
+              </button>
+              <button type="button" class="btn btn-sm btn-danger fw-bold px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#novaSaidaModal" id="tour-saida">
+                <i class="ph-bold ph-arrow-up-right me-1"></i> Retirada
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white px-3" data-bs-toggle="modal" data-bs-target="#modalRelatorio" title="Exportar para Excel" id="tour-relatorio">
+                <i class="ph ph-file-xls text-accent me-1"></i> Relatório
+              </button>
+            </div>
+          </div>
+
+          <!-- KPIs FINANCEIROS -->
+          <div class="hero-kpi-grid" id="tour-resumo">
+            <div class="hero-kpi-card kpi-caixa">
+              <div class="hero-kpi-top">
+                <span class="hero-kpi-label">Total em Caixa</span>
+                <span class="hero-kpi-icon text-accent"><i class="ph-fill ph-vault"></i></span>
+              </div>
+              <div>
+                <div class="hero-kpi-value text-${corTotal} valor-financeiro tabular-nums" data-valor="${sinalTotal ? sinalTotal + " " : ""}R$ ${fmtMoeda(displayTotalCaixa)}">R$ ****</div>
+                <span class="hero-kpi-sub">Saldo disponível atualizado</span>
+              </div>
+            </div>
+
+            <div class="hero-kpi-card">
+              <div class="hero-kpi-top">
+                <span class="hero-kpi-label">Entradas</span>
+                <span class="hero-kpi-icon text-accent"><i class="ph-bold ph-arrow-down-left"></i></span>
+              </div>
+              <div>
+                <div class="hero-kpi-value text-accent valor-financeiro tabular-nums" data-valor="+ R$ ${fmtMoeda(totalEntradas)}">R$ ****</div>
+                <span class="hero-kpi-sub">${pctEntradas}% do volume movimentado</span>
+              </div>
+            </div>
+
+            <div class="hero-kpi-card kpi-saidas">
+              <div class="hero-kpi-top">
+                <span class="hero-kpi-label">Saídas</span>
+                <span class="hero-kpi-icon text-danger"><i class="ph-bold ph-arrow-up-right"></i></span>
+              </div>
+              <div>
+                <div class="hero-kpi-value text-danger valor-financeiro tabular-nums" data-valor="- R$ ${fmtMoeda(totalSaidas)}">R$ ****</div>
+                <span class="hero-kpi-sub">${pctSaidas}% do volume movimentado</span>
+              </div>
+            </div>
+
+            <div class="hero-kpi-card">
+              <div class="hero-kpi-top">
+                <span class="hero-kpi-label">Balanço do Fluxo</span>
+                <span class="hero-kpi-icon text-info"><i class="ph-fill ph-scales"></i></span>
+              </div>
+              <div>
+                <div class="hero-kpi-value text-${corResultado} valor-financeiro tabular-nums" data-valor="${sinalResultado}R$ ${fmtMoeda(Math.abs(resultadoFluxo))}">R$ ****</div>
+                <div class="fluxo-ratio-bar mt-2" title="Entradas ${pctEntradas}% / Saídas ${pctSaidas}%">
+                  <div class="fluxo-ratio-in" style="width: ${pctEntradas}%;"></div>
+                  <div class="fluxo-ratio-out" style="width: ${pctSaidas}%;"></div>
                 </div>
-                <div class="col-12 col-md-6 col-xxl-3">
-                    <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Até</label>
-                    <input type="date" name="data_fim" class="form-control form-control-sm shadow-sm" value="${filtros.data_fim || ''}">
-                </div>
-                <div class="col-12 col-md-6 col-xxl-3">
-                    <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Tipo</label>
-                    <select name="tipo" class="form-select form-select-sm shadow-sm">
-                        <option value="">Tudo (Entradas/Saídas)</option>
-                        <option value="entrada" ${filtros.tipo === 'entrada' ? 'selected' : ''}>Apenas Entradas</option>
-                        <option value="saida" ${filtros.tipo === 'saida' ? 'selected' : ''}>Apenas Saídas</option>
-                    </select>
-                </div>
-                <div class="col-12 col-md-6 col-xxl-3 d-flex gap-2">
-                    <button type="submit" class="btn btn-sm btn-primary text-dark flex-grow-1 shadow-sm fw-bold border-0"><i class="ph-bold ph-funnel me-1"></i> Filtrar</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-center shadow-sm text-danger" onclick="limparFiltros()"><i class="ph-bold ph-x"></i></button>
-                </div>
-            </form>
+              </div>
+            </div>
           </div>
         </div>
+      </section>
 
-        <div class="col-12 col-xl-7 position-relative" id="containerGrafico">
-          <div class="bg-custom-darker p-3 rounded-3 shadow-sm border border-custom h-100 d-flex flex-column" id="tour-grafico">
-              <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-nowrap">
-                  <h6 class="mb-0 fw-bold text-white text-nowrap" style="font-size:0.85rem;"><i class="ph-bold ph-chart-line-up text-accent me-2"></i> Fluxo Financeiro</h6>
-                  <div class="d-flex gap-2 align-items-center flex-nowrap">
-                      <select id="selectFiltroGrafico" class="form-select form-select-sm shadow-sm text-white-50 fw-medium" style="width: auto; min-width: 110px; font-size: 0.75rem;" onchange="buscarDadosGrafico()">
-                          <option value="">Carregando...</option>
-                      </select>
-                      <button id="btnToggleVisaoGrafico" class="btn btn-outline-secondary border-custom shadow-sm fw-medium py-1 px-2 text-nowrap text-white" style="font-size: 0.75rem;" onclick="alternarVisaoGrafico()">
-                          <i class="ph-bold ph-calendar-blank me-1 text-accent"></i> Ver por Mês
-                      </button>
-                  </div>
-              </div>
-              <div class="flex-grow-1" style="position: relative; width: 100%; min-height: 180px;">
-                  <canvas id="graficoFluxo"></canvas>
-              </div>
+      <!-- PAINEL DO GRÁFICO DE FLUXO FINANCEIRO -->
+      <section class="section-panel shadow-sm mb-4 position-relative" id="containerGrafico">
+        <div class="section-toolbar d-flex justify-content-between align-items-center flex-wrap gap-2" id="tour-grafico">
+          <div>
+            <h6 class="mb-0 fw-bold text-white" style="font-size: 0.88rem;">
+              <i class="ph-fill ph-chart-line-up text-accent me-2"></i> Fluxo Financeiro
+            </h6>
+            <span class="text-muted" style="font-size: 0.72rem;">Comparativo visual de entradas e saídas por período</span>
+          </div>
+          <div class="d-flex gap-2 align-items-center flex-wrap">
+            <select id="selectFiltroGrafico" class="form-select form-select-sm text-white fw-medium" style="width: auto; min-width: 145px;" onchange="buscarDadosGrafico()">
+              <option value="">Carregando...</option>
+            </select>
+            <button type="button" id="btnToggleVisaoGrafico" class="btn btn-sm btn-outline-secondary border-custom text-white fw-medium text-nowrap" onclick="alternarVisaoGrafico()">
+              <i class="ph ph-calendar-blank me-1 text-accent"></i> Ver por Mês
+            </button>
           </div>
         </div>
+        <div class="p-3 bg-custom-darker" style="position: relative; width: 100%; height: 240px;">
+          <canvas id="graficoFluxo"></canvas>
+        </div>
+      </section>
 
-      </div>
-      
-      <div class="position-relative" id="containerTabela">
-      ${movimentacoes.length > 0 
-        ? `<div class="table-responsive bg-custom-darker rounded-3 shadow-sm border border-custom mb-4" id="tour-tabela">
-             <table class="table table-sm align-middle mb-0" style="font-size: 0.85rem; border-collapse: separate; border-spacing: 0;">
-               <thead>
-                 <tr>
-                   <th class="py-2 px-3 fw-bold text-white-50 border-0">Data</th>
-                   <th class="py-2 px-3 fw-bold text-white-50 border-0">Tipo</th>
-                   <th class="py-2 px-3 fw-bold text-white-50 border-0">Descrição</th>
-                   <th class="py-2 px-3 fw-bold text-white-50 border-0">Assinante</th>
-                   <th class="py-2 px-3 fw-bold text-white-50 border-0 text-end">Valor (R$)</th>
-                   <th class="py-2 px-3 fw-bold text-white-50 border-0 text-center">Ações</th>
-                 </tr>
-               </thead>
-               <tbody class="border-top-0">
-                 ${linhasTabela}
-               </tbody>
-             </table>
-           </div>` 
-        : `<div class="col-12 text-center text-white-50 mt-4 text-center-empty"><i class="ph-fill ph-wallet fa-3x opacity-25 mb-3 d-block"></i><p style="font-size:0.85rem;">Nenhuma movimentação registada para este filtro.</p></div>`
-      }
-      </div>
+      <!-- PAINEL DO EXTRATO DE MOVIMENTAÇÕES -->
+      <section class="section-panel shadow-sm mb-4 position-relative" id="containerTabela">
+        <div class="section-toolbar d-flex justify-content-between align-items-center flex-wrap gap-3">
+          <div>
+            <h6 class="mb-0 fw-bold text-white" style="font-size: 0.9rem;">
+              <i class="ph-fill ph-list-bullets text-accent me-2"></i> Extrato de Movimentações
+            </h6>
+            <span class="text-muted" style="font-size: 0.72rem;">Clique em qualquer linha para abrir o rastreio de saldo e a assinatura digital.</span>
+          </div>
+
+          <form id="formFiltro" class="d-flex align-items-center gap-2 flex-wrap" method="GET" action="/entradas-saidas" onsubmit="prepararBuscaSimples(event, this, 'Filtros Aplicados!')">
+            <select name="tipo" class="form-select form-select-sm" style="width: auto; min-width: 165px;" onchange="prepararBuscaSimples(null, document.getElementById('formFiltro'), 'Filtro aplicado!')">
+              <option value="">Todos os tipos</option>
+              <option value="entrada" ${filtros.tipo === "entrada" ? "selected" : ""}>Apenas Entradas</option>
+              <option value="saida" ${filtros.tipo === "saida" ? "selected" : ""}>Apenas Saídas</option>
+            </select>
+
+            <div class="input-group input-group-sm" style="flex-wrap: nowrap; width: auto;" id="tour-filtro">
+              <span class="input-group-text border-custom d-none d-sm-inline-flex"><i class="ph ph-calendar"></i></span>
+              <input type="date" name="data_inicio" class="form-control" value="${filtros.data_inicio || ""}" title="Data Inicial">
+              <span class="input-group-text border-custom">até</span>
+              <input type="date" name="data_fim" class="form-control" value="${filtros.data_fim || ""}" title="Data Final">
+              <button type="submit" class="btn btn-primary px-3" title="Filtrar"><i class="ph ph-funnel"></i></button>
+              <button type="button" class="btn btn-outline-secondary border-custom px-2 text-danger bg-custom-darker" onclick="limparFiltros()" title="Limpar Filtros"><i class="ph ph-eraser"></i></button>
+            </div>
+          </form>
+        </div>
+
+        ${
+          movimentacoes.length > 0
+            ? `<div class="table-responsive" id="tour-tabela">
+                 <table class="table table-sm align-middle mb-0" style="font-size: 0.82rem;">
+                   <thead>
+                     <tr>
+                       <th class="py-2 px-3">Data</th>
+                       <th class="py-2 px-3">Tipo</th>
+                       <th class="py-2 px-3">Descrição</th>
+                       <th class="py-2 px-3">Assinante</th>
+                       <th class="py-2 px-3 text-end">Valor (R$)</th>
+                       <th class="py-2 px-3 text-end">Ações</th>
+                     </tr>
+                   </thead>
+                   <tbody class="border-top-0">
+                     ${linhasTabela}
+                   </tbody>
+                 </table>
+               </div>`
+            : `<div class="text-center text-white-50 py-5 text-center-empty">
+                 <i class="ph ph-wallet fs-1 opacity-25 mb-2 d-block"></i>
+                 <p class="mb-3" style="font-size:0.84rem;">Nenhuma movimentação registrada para este filtro.</p>
+                 <div class="d-flex justify-content-center gap-2">
+                   <button type="button" class="btn btn-sm btn-primary fw-bold px-3" data-bs-toggle="modal" data-bs-target="#novaEntradaModal"><i class="ph-bold ph-arrow-down-left me-1"></i> Nova Entrada</button>
+                   <button type="button" class="btn btn-sm btn-danger fw-bold px-3" data-bs-toggle="modal" data-bs-target="#novaSaidaModal"><i class="ph-bold ph-arrow-up-right me-1"></i> Nova Retirada</button>
+                 </div>
+               </div>`
+        }
+      </section>
 
       ${paginacaoHtml}
     </div>
 
-    <!-- MODAL RELATORIO -->
+    <!-- MODAL RELATÓRIO EXCEL -->
     <div class="modal fade" id="modalRelatorio" tabindex="-1">
       <div class="modal-dialog modal-md modal-dialog-centered">
-        <div class="modal-content erp-modal border-0 shadow-lg bg-custom-darker">
-          <div class="modal-header modal-header-dark border-custom">
-            <h6 class="modal-title fw-bold text-white" style="font-size: 0.85rem;"><i class="ph-bold ph-file-xls text-accent me-2"></i> Exportar Relatório</h6>
+        <div class="modal-content erp-modal border-0 shadow-lg">
+          <div class="modal-header border-custom">
+            <h6 class="modal-title fw-bold text-white" style="font-size: 0.88rem;"><i class="ph-fill ph-file-xls text-accent me-2"></i> Exportar Relatório Excel</h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body p-4 bg-custom-dark">
-            
             <div class="mb-3">
-              <label class="form-label text-white fw-bold mb-3"><i class="ph-bold ph-calendar-blank text-accent me-1"></i> Período do Relatório</label>
+              <label class="form-label text-white fw-bold mb-2" style="font-size: 0.78rem;"><i class="ph ph-calendar-blank text-accent me-1"></i> Período do Relatório</label>
               <div class="row g-2">
                 <div class="col-6">
                   <label class="form-label text-white-50 small mb-1" for="relatorioDataInicio">De:</label>
-                  <input type="date" id="relatorioDataInicio" class="form-control form-control-sm shadow-sm" value="${filtros.data_inicio || ''}">
+                  <input type="date" id="relatorioDataInicio" class="form-control form-control-sm" value="${filtros.data_inicio || ""}">
                 </div>
                 <div class="col-6">
                   <label class="form-label text-white-50 small mb-1" for="relatorioDataFim">Até:</label>
-                  <input type="date" id="relatorioDataFim" class="form-control form-control-sm shadow-sm" value="${filtros.data_fim || ''}">
+                  <input type="date" id="relatorioDataFim" class="form-control form-control-sm" value="${filtros.data_fim || ""}">
                 </div>
               </div>
             </div>
 
             <div class="mb-4 pt-3 border-top border-custom">
-              <label class="form-label text-white fw-bold mb-3"><i class="ph-bold ph-columns text-accent me-1"></i> Selecione as Colunas</label>
+              <label class="form-label text-white fw-bold mb-2" style="font-size: 0.78rem;"><i class="ph ph-columns text-accent me-1"></i> Selecione as Colunas</label>
               <div class="row g-2">
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="data" id="chkData" checked><label class="form-check-label text-white-50 small" for="chkData">Data</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="tipo" id="chkTipo" checked><label class="form-check-label text-white-50 small" for="chkTipo">Tipo (Entrada/Saída)</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="valor" id="chkValor" checked><label class="form-check-label text-white-50 small" for="chkValor">Valor Movimentado</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="rastreio" id="chkRastreio" checked><label class="form-check-label text-white-50 small" for="chkRastreio">Rastreio (Saldos)</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="descricao" id="chkDesc" checked><label class="form-check-label text-white-50 small" for="chkDesc">Descrição</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="observacao" id="chkObs" checked><label class="form-check-label text-white-50 small" for="chkObs">Observações</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="assinante" id="chkAssinante" checked><label class="form-check-label text-white-50 small" for="chkAssinante">Assinante</label></div></div>
-                 <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="responsavel" id="chkResp" checked><label class="form-check-label text-white-50 small" for="chkResp">Usuário do Sistema</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="data" id="chkData" checked><label class="form-check-label text-white-50 small" for="chkData">Data</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="tipo" id="chkTipo" checked><label class="form-check-label text-white-50 small" for="chkTipo">Tipo (Entrada/Saída)</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="valor" id="chkValor" checked><label class="form-check-label text-white-50 small" for="chkValor">Valor Movimentado</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="rastreio" id="chkRastreio" checked><label class="form-check-label text-white-50 small" for="chkRastreio">Rastreio (Saldos)</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="descricao" id="chkDesc" checked><label class="form-check-label text-white-50 small" for="chkDesc">Descrição</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="observacao" id="chkObs" checked><label class="form-check-label text-white-50 small" for="chkObs">Observações</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="assinante" id="chkAssinante" checked><label class="form-check-label text-white-50 small" for="chkAssinante">Assinante</label></div></div>
+                <div class="col-6"><div class="form-check form-switch"><input class="form-check-input chk-coluna border-secondary" type="checkbox" value="responsavel" id="chkResp" checked><label class="form-check-label text-white-50 small" for="chkResp">Usuário do Sistema</label></div></div>
               </div>
             </div>
 
-            <button type="button" onclick="baixarRelatorioExcel()" class="btn btn-sm btn-primary w-100 fw-bold text-dark border-0 shadow-sm"><i class="ph-bold ph-download-simple me-1"></i> Gerar relatório</button>
+            <button type="button" onclick="baixarRelatorioExcel()" class="btn btn-sm btn-primary w-100 fw-bold text-dark border-0">
+              <i class="ph-bold ph-download-simple me-1"></i> Gerar Relatório
+            </button>
           </div>
         </div>
       </div>
     </div>
 
+    <!-- MODAL NOVA ENTRADA -->
     <div class="modal fade" id="novaEntradaModal" tabindex="-1" data-bs-backdrop="static">
-      <div class="modal-dialog modal-dialog-centered">
-        <form id="formEntrada" method="POST" action="/movimentacoes/novo" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="prepararEnvio(event, this, 'Entrada Registada!')">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form id="formEntrada" method="POST" action="/movimentacoes/novo" class="modal-content erp-modal shadow-lg border-0" onsubmit="prepararEnvio(event, this, 'Entrada Registrada!')">
           <input type="hidden" name="tipo" value="entrada">
           <input type="hidden" name="assinatura_base64" id="assinaturaEntradaHidden">
-          
-          <div class="modal-header bg-custom-darker text-white border-custom">
-            <h6 class="modal-title fw-bold" style="font-size: 0.85rem;"><i class="ph-bold ph-arrow-down text-accent me-2"></i> Nova Entrada</h6>
+
+          <div class="modal-header text-white border-custom">
+            <h6 class="modal-title fw-bold" style="font-size: 0.88rem;"><i class="ph-bold ph-arrow-down-left text-accent me-2"></i> Nova Entrada no Caixa</h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
-          
+
           <div class="modal-body p-4 bg-custom-dark">
             <div class="row g-3">
               <div class="col-12 col-md-6">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Data</label>
-                <input type="date" name="data" class="form-control form-control-sm shadow-sm" required>
+                <input type="date" name="data" class="form-control form-control-sm" value="${hojeIso}" required>
               </div>
               <div class="col-12 col-md-6">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Valor de Entrada (R$)</label>
-                <input type="text" name="valor" class="form-control form-control-sm mask-moeda shadow-sm text-accent fw-bold" oninput="maskMoeda(this)" required placeholder="0,00">
+                <input type="text" name="valor" class="form-control form-control-sm mask-moeda tabular-nums text-accent fw-bold" oninput="maskMoeda(this)" required placeholder="0,00">
               </div>
               <div class="col-12">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Quem entregou o valor</label>
-                <input type="text" name="nome_assinante" class="form-control form-control-sm shadow-sm" required placeholder="Ex: João Silva">
+                <input type="text" name="nome_assinante" class="form-control form-control-sm" required placeholder="Ex: João Silva">
               </div>
               <div class="col-12">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Descrição</label>
-                <input type="text" name="descricao" class="form-control form-control-sm shadow-sm" required placeholder="Ex: Pagamento de serviço">
+                <input type="text" name="descricao" class="form-control form-control-sm" required placeholder="Ex: Pagamento de serviço">
               </div>
               <div class="col-12">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Observações</label>
-                <textarea name="observacao" class="form-control form-control-sm shadow-sm" rows="2" placeholder="Opcional..."></textarea>
+                <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Opcional..."></textarea>
               </div>
-              <div class="col-12 mt-3 pt-3 border-top border-custom">
-                <label class="form-label text-white fw-bold mb-2" style="font-size:0.75rem;">Assinatura</label>
-                <canvas id="canvasEntrada" class="signature-pad shadow-sm"></canvas>
-                <div class="text-end mt-2">
-                    <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" onclick="limparAssinatura('canvasEntrada')"><i class="ph-bold ph-eraser me-1"></i> Limpar Assinatura</button>
+              <div class="col-12 mt-2 pt-3 border-top border-custom">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <label class="form-label text-white fw-bold mb-0" style="font-size:0.75rem;">Assinatura na Tela</label>
+                  <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" style="font-size: 0.74rem;" onclick="limparAssinatura('canvasEntrada')">
+                    <i class="ph ph-eraser me-1"></i> Limpar
+                  </button>
                 </div>
+                <canvas id="canvasEntrada" class="signature-pad"></canvas>
               </div>
             </div>
           </div>
-          <div class="modal-footer bg-custom-darker border-custom d-flex flex-nowrap">
+          <div class="modal-footer border-custom d-flex flex-nowrap">
             <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-sm btn-primary text-dark fw-bold w-100 shadow-sm border-0"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar</button>
+            <button type="submit" class="btn btn-sm btn-primary text-dark fw-bold w-100 border-0"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar Entrada</button>
           </div>
         </form>
       </div>
     </div>
 
+    <!-- MODAL NOVA RETIRADA -->
     <div class="modal fade" id="novaSaidaModal" tabindex="-1" data-bs-backdrop="static">
-      <div class="modal-dialog modal-dialog-centered">
-        <form id="formSaida" method="POST" action="/movimentacoes/novo" class="modal-content erp-modal shadow-lg border-0 bg-custom-darker" onsubmit="prepararEnvio(event, this, 'Retirada Registada!')">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form id="formSaida" method="POST" action="/movimentacoes/novo" class="modal-content erp-modal shadow-lg border-0" onsubmit="prepararEnvio(event, this, 'Retirada Registrada!')">
           <input type="hidden" name="tipo" value="saida">
           <input type="hidden" name="assinatura_base64" id="assinaturaSaidaHidden">
-          
-          <div class="modal-header bg-custom-darker text-white border-custom">
-            <h6 class="modal-title fw-bold" style="font-size: 0.85rem;"><i class="ph-bold ph-arrow-up text-danger me-2"></i> Nova Retirada</h6>
+
+          <div class="modal-header text-white border-custom">
+            <h6 class="modal-title fw-bold" style="font-size: 0.88rem;"><i class="ph-bold ph-arrow-up-right text-danger me-2"></i> Nova Retirada do Caixa</h6>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
           </div>
-          
+
           <div class="modal-body p-4 bg-custom-dark">
             <div class="row g-3">
               <div class="col-12 col-md-6">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Data</label>
-                <input type="date" name="data" class="form-control form-control-sm shadow-sm" required>
+                <input type="date" name="data" class="form-control form-control-sm" value="${hojeIso}" required>
               </div>
               <div class="col-12 col-md-6">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Valor da Retirada (R$)</label>
-                <input type="text" name="valor" class="form-control form-control-sm mask-moeda shadow-sm text-danger fw-bold" oninput="maskMoeda(this)" required placeholder="0,00">
+                <input type="text" name="valor" class="form-control form-control-sm mask-moeda tabular-nums text-danger fw-bold" oninput="maskMoeda(this)" required placeholder="0,00">
               </div>
               <div class="col-12">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Nome de quem retirou o valor</label>
-                <input type="text" name="nome_assinante" class="form-control form-control-sm shadow-sm" required placeholder="Ex: Maria Santos">
+                <input type="text" name="nome_assinante" class="form-control form-control-sm" required placeholder="Ex: Maria Santos">
               </div>
               <div class="col-12">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Descrição</label>
-                <input type="text" name="descricao" class="form-control form-control-sm shadow-sm" required placeholder="Ex: Compra de materiais">
+                <input type="text" name="descricao" class="form-control form-control-sm" required placeholder="Ex: Compra de materiais">
               </div>
               <div class="col-12">
                 <label class="form-label text-white-50 fw-bold mb-1" style="font-size:0.75rem;">Observações</label>
-                <textarea name="observacao" class="form-control form-control-sm shadow-sm" rows="2" placeholder="Opcional..."></textarea>
+                <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Opcional..."></textarea>
               </div>
-              <div class="col-12 mt-3 pt-3 border-top border-custom">
-                <label class="form-label text-white fw-bold mb-2" style="font-size:0.75rem;">Assinatura na Tela</label>
-                <canvas id="canvasSaida" class="signature-pad shadow-sm"></canvas>
-                <div class="text-end mt-2">
-                    <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" onclick="limparAssinatura('canvasSaida')"><i class="ph-bold ph-eraser me-1"></i> Limpar Assinatura</button>
+              <div class="col-12 mt-2 pt-3 border-top border-custom">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <label class="form-label text-white fw-bold mb-0" style="font-size:0.75rem;">Assinatura na Tela</label>
+                  <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" style="font-size: 0.74rem;" onclick="limparAssinatura('canvasSaida')">
+                    <i class="ph ph-eraser me-1"></i> Limpar
+                  </button>
                 </div>
+                <canvas id="canvasSaida" class="signature-pad"></canvas>
               </div>
             </div>
           </div>
-          <div class="modal-footer bg-custom-darker border-custom d-flex flex-nowrap">
+          <div class="modal-footer border-custom d-flex flex-nowrap">
             <button type="button" class="btn btn-sm btn-outline-secondary w-100 text-white" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-sm btn-danger w-100 fw-bold border-0 shadow-sm"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar</button>
+            <button type="submit" class="btn btn-sm btn-danger w-100 fw-bold border-0"><i class="ph-bold ph-floppy-disk me-1"></i> Salvar Retirada</button>
           </div>
         </form>
       </div>
@@ -730,34 +1009,35 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
 
     ${modalImprimirComprovanteHtml}
 
+    <!-- TOASTS -->
     <div class="toast-container position-fixed bottom-0 end-0 p-4" style="z-index: 2050;">
-        <div id="sucessoToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(8,192,104,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="toast-header bg-transparent border-bottom-0 pb-0 pt-3 px-3 text-white d-flex justify-content-between">
-                <div>
-                    <i class="ph-fill ph-check-circle fs-5 me-2 text-accent" id="sucessoIcon"></i>
-                    <strong class="fs-6" id="sucessoTitulo">Concluído!</strong>
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Fechar"></button>
-            </div>
-            <div class="toast-body pt-1 pb-4 px-3 position-relative">
-                <p class="text-white-50 mb-0" style="font-size:0.8rem; opacity: 0.9;" id="sucessoSub">A processar...</p>
-            </div>
-            <div class="toast-timer position-absolute bottom-0 start-0" id="sucessoTimer" style="display: none; height: 4px; background: #08c068;"></div>
+      <div id="sucessoToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(8,192,104,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="toast-header bg-transparent border-bottom-0 pb-0 pt-3 px-3 text-white d-flex justify-content-between">
+          <div>
+            <i class="ph-fill ph-check-circle fs-5 me-2 text-accent" id="sucessoIcon"></i>
+            <strong class="fs-6" id="sucessoTitulo">Concluído!</strong>
+          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Fechar"></button>
         </div>
+        <div class="toast-body pt-1 pb-4 px-3 position-relative">
+          <p class="text-white-50 mb-0" style="font-size:0.8rem; opacity: 0.9;" id="sucessoSub">A processar...</p>
+        </div>
+        <div class="toast-timer position-absolute bottom-0 start-0" id="sucessoTimer" style="display: none; height: 4px; background: #08c068;"></div>
+      </div>
 
-        <div id="erroToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(220,53,69,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="toast-header bg-transparent border-bottom-0 pb-0 pt-3 px-3 text-white d-flex justify-content-between">
-                <div>
-                    <i class="ph-fill ph-x-circle fs-5 me-2 text-danger"></i>
-                    <strong class="fs-6" id="erroTitulo">Erro!</strong>
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Fechar"></button>
-            </div>
-            <div class="toast-body pt-1 pb-4 px-3 position-relative">
-                <p class="text-white-50 mb-0" style="font-size:0.8rem; opacity: 0.9;" id="erroSub">Ocorreu um erro ao processar.</p>
-            </div>
-            <div class="toast-timer position-absolute bottom-0 start-0 bg-danger" id="erroTimer" style="display: none; height: 4px;"></div>
+      <div id="erroToast" class="toast shadow-lg border-0 bg-custom-darker text-white overflow-hidden position-relative" style="border: 1px solid rgba(220,53,69,0.3) !important;" role="alert" aria-live="assertive" aria-atomic="true">
+        <div class="toast-header bg-transparent border-bottom-0 pb-0 pt-3 px-3 text-white d-flex justify-content-between">
+          <div>
+            <i class="ph-fill ph-x-circle fs-5 me-2 text-danger"></i>
+            <strong class="fs-6" id="erroTitulo">Erro!</strong>
+          </div>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Fechar"></button>
         </div>
+        <div class="toast-body pt-1 pb-4 px-3 position-relative">
+          <p class="text-white-50 mb-0" style="font-size:0.8rem; opacity: 0.9;" id="erroSub">Ocorreu um erro ao processar.</p>
+        </div>
+        <div class="toast-timer position-absolute bottom-0 start-0 bg-danger" id="erroTimer" style="display: none; height: 4px;"></div>
+      </div>
     </div>
 
     ${modais}
@@ -765,8 +1045,53 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    
+
     <script>
+      // =======================================================================
+      // PARALLAX SUAVE NO HERO
+      // =======================================================================
+      const heroParallaxState = { targetY: 0, currentY: 0, rafId: null, bound: false };
+
+      function atualizarParallaxHero(imediato = false) {
+        const scroller = document.getElementById('mainScrollContent');
+        const bg = document.getElementById('heroParallaxBg');
+        if (!scroller || !bg) return;
+
+        heroParallaxState.targetY = Math.min(34, scroller.scrollTop * 0.24);
+
+        if (imediato) {
+          heroParallaxState.currentY = heroParallaxState.targetY;
+          bg.style.transform = 'translate3d(0, ' + heroParallaxState.currentY.toFixed(2) + 'px, 0)';
+          return;
+        }
+
+        if (!heroParallaxState.rafId) {
+          const animar = () => {
+            const bgAtual = document.getElementById('heroParallaxBg');
+            if (!bgAtual) { heroParallaxState.rafId = null; return; }
+            const dy = heroParallaxState.targetY - heroParallaxState.currentY;
+            heroParallaxState.currentY += dy * 0.16;
+            bgAtual.style.transform = 'translate3d(0, ' + heroParallaxState.currentY.toFixed(2) + 'px, 0)';
+            if (Math.abs(dy) > 0.15) {
+              heroParallaxState.rafId = window.requestAnimationFrame(animar);
+            } else {
+              heroParallaxState.currentY = heroParallaxState.targetY;
+              bgAtual.style.transform = 'translate3d(0, ' + heroParallaxState.currentY.toFixed(2) + 'px, 0)';
+              heroParallaxState.rafId = null;
+            }
+          };
+          heroParallaxState.rafId = window.requestAnimationFrame(animar);
+        }
+      }
+
+      function iniciarParallaxHero() {
+        const scroller = document.getElementById('mainScrollContent');
+        if (!scroller || heroParallaxState.bound) return;
+        heroParallaxState.bound = true;
+        scroller.addEventListener('scroll', () => atualizarParallaxHero(false), { passive: true });
+        atualizarParallaxHero(true);
+      }
+
       // =======================================================================
       // TOUR DE BOOTSTRAP POPOVERS (ONBOARDING)
       // =======================================================================
@@ -774,590 +1099,599 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       let tourAtivo = false;
 
       window.toggleTourMode = function() {
-          if (tourAtivo) {
-              encerrarTour();
-              return;
-          }
-          iniciarTour();
+        if (tourAtivo) {
+          encerrarTour();
+          return;
+        }
+        iniciarTour();
       };
 
       function iniciarTour() {
-          tourAtivo = true;
-          document.getElementById('btnAjudaTour').classList.add('text-accent');
-          
-          let backdrop = document.getElementById('tourBackdrop');
-          if (!backdrop) {
-              backdrop = document.createElement('div');
-              backdrop.id = 'tourBackdrop';
-              backdrop.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.75); z-index: 1055; transition: opacity 0.3s;';
-              document.body.appendChild(backdrop);
-          }
-          backdrop.style.display = 'block';
+        tourAtivo = true;
+        document.getElementById('btnAjudaTour')?.classList.add('text-accent');
 
-          mostrarPassoTour(0);
+        let backdrop = document.getElementById('tourBackdrop');
+        if (!backdrop) {
+          backdrop = document.createElement('div');
+          backdrop.id = 'tourBackdrop';
+          backdrop.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.75); z-index: 1055; transition: opacity 0.3s;';
+          document.body.appendChild(backdrop);
+        }
+        backdrop.style.display = 'block';
+        mostrarPassoTour(0);
       }
 
       window.mostrarPassoTour = function(stepIndex) {
-          if (tourPopovers.length > 0) {
-              tourPopovers.forEach(p => p.dispose());
-              tourPopovers = [];
-          }
-          
-          document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
-          document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
+        if (tourPopovers.length > 0) {
+          tourPopovers.forEach(p => p.dispose());
+          tourPopovers = [];
+        }
 
-          const steps = [
-              { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Aceda aos outros módulos de gestão do sistema.', placement: 'bottom' },
-              { id: 'tour-resumo', title: 'Resumo Financeiro', content: 'Visualize o valor total em caixa atual e alterne a visibilidade dos valores no ícone de "olho".', placement: 'auto' },
-              { id: 'tour-filtro', title: 'Filtro por Data', content: 'Selecione um intervalo de datas e veja apenas as entradas/saídas correspondentes ao período.', placement: 'bottom' },
-              { id: 'tour-entrada', title: 'Registrar Entrada', content: 'Adicione um novo valor recebido preenchendo as informações.', placement: 'bottom' },
-              { id: 'tour-saida', title: 'Registrar Retirada', content: 'Adicione uma retirada. É necessário assinar diretamente no modal como recibo.', placement: 'bottom' },
-              { id: 'tour-relatorio', title: 'Exportar Relatório', content: 'Baixe todo o histórico financeiro selecionado num arquivo Excel.', placement: 'bottom' },
-              { id: 'tour-grafico', title: 'Gráfico Interativo', content: 'Acompanhe as receitas e despesas organizadas por dia ou por mês.', placement: 'bottom' }
-          ];
+        document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
+        document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
 
-          if (document.querySelector('.table-hover-row')) {
-              document.querySelector('.table-hover-row').id = 'tour-tabela-linha';
-              steps.push({ id: 'tour-tabela-linha', title: 'Visualizar e Gerir', content: 'Clique num registro da tabela para ver a assinatura e o balanço do caixa, ou acesse os botões para editar/excluir.', placement: 'top' });
-          }
+        const steps = [
+          { id: 'btn-tour-menu', title: 'Menu Lateral', content: 'Aceda aos outros módulos de gestão do sistema.', placement: 'bottom' },
+          { id: 'tour-resumo', title: 'Resumo Financeiro', content: 'Acompanhe o saldo em caixa, entradas, saídas e o balanço do fluxo. Use o ícone de olho para mostrar ou ocultar os valores.', placement: 'auto' },
+          { id: 'tour-entrada', title: 'Registrar Entrada', content: 'Adicione um novo valor recebido preenchendo os dados e a assinatura na tela.', placement: 'bottom' },
+          { id: 'tour-saida', title: 'Registrar Retirada', content: 'Registre uma saída de caixa com assinatura digital e geração opcional de comprovante em PDF.', placement: 'bottom' },
+          { id: 'tour-relatorio', title: 'Exportar Relatório', content: 'Baixe o histórico financeiro filtrado em planilha Excel com as colunas escolhidas.', placement: 'bottom' },
+          { id: 'tour-grafico', title: 'Gráfico Interativo', content: 'Compare receitas e despesas organizadas por dia ou por mês.', placement: 'bottom' },
+          { id: 'tour-filtro', title: 'Filtro por Período', content: 'Filtre o extrato por intervalo de datas e tipo de movimentação.', placement: 'bottom' }
+        ];
 
-          if (stepIndex >= steps.length) {
-              encerrarTour();
-              return;
-          }
+        const primeiraLinha = document.querySelector('.table-hover-row');
+        if (primeiraLinha) {
+          primeiraLinha.id = 'tour-tabela-linha';
+          steps.push({ id: 'tour-tabela-linha', title: 'Extrato e Rastreio', content: 'Clique em uma linha para ver o rastreio de saldo e a assinatura, ou use os botões laterais para PDF, editar ou excluir.', placement: 'top' });
+        }
 
-          const step = steps[stepIndex];
-          const el = document.getElementById(step.id);
-          
-          if (!el || window.getComputedStyle(el).display === 'none') {
-              mostrarPassoTour(stepIndex + 1);
-              return;
-          }
+        if (stepIndex >= steps.length) {
+          encerrarTour();
+          return;
+        }
 
-          el.classList.add('tour-highlight');
-          
-          if (step.id === 'tour-grafico') {
-              el.closest('.bg-custom-darker').classList.add('tour-highlight-parent');
-          } else if (step.id === 'tour-resumo') {
-              el.closest('.bg-custom-darker').classList.add('tour-highlight-parent');
-          } else if (step.id === 'tour-tabela-linha') {
-              el.closest('tr').classList.add('tour-highlight-parent');
-          } else if (['tour-entrada', 'tour-saida', 'tour-relatorio'].includes(step.id)) {
-              el.closest('.d-flex.gap-2').classList.add('tour-highlight-parent');
-          }
+        const step = steps[stepIndex];
+        const el = document.getElementById(step.id);
 
-          const isLast = stepIndex === steps.length - 1;
-          const navHtml = \`
-              <div class="d-flex justify-content-between mt-3 pt-2 border-top border-custom align-items-center">
-                  <span class="text-white-50 fw-bold" style="font-size: 0.7rem;">\${stepIndex + 1} de \${steps.length}</span>
-                  <div>
-                      <button class="btn btn-sm btn-outline-secondary py-0 px-2 text-white shadow-sm" style="font-size: 0.7rem; pointer-events: auto;" onclick="encerrarTour()">Sair</button>
-                      <button class="btn btn-sm btn-primary py-0 px-2 fw-bold text-dark ms-1 shadow-sm" style="font-size: 0.7rem; pointer-events: auto;" onclick="mostrarPassoTour(\${stepIndex + 1})">\${isLast ? 'Concluir' : 'Próximo'}</button>
-                  </div>
-              </div>
-          \`;
+        if (!el || window.getComputedStyle(el).display === 'none') {
+          mostrarPassoTour(stepIndex + 1);
+          return;
+        }
 
-          const popover = new bootstrap.Popover(el, {
-              title: '<i class="ph-fill ph-info text-accent me-2"></i>' + step.title,
-              content: '<div style="font-size: 0.75rem;" class="text-white-50">' + step.content + '</div>' + navHtml,
-              placement: step.placement,
-              trigger: 'manual',
-              html: true,
-              sanitize: false,
-              customClass: 'tour-popover shadow-lg'
-          });
-          
-          popover.show();
-          tourPopovers.push(popover);
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('tour-highlight');
+        const parentSec = el.closest('.financeiro-hero, .section-panel, tr');
+        if (parentSec) parentSec.classList.add('tour-highlight-parent');
+
+        const isLast = stepIndex === steps.length - 1;
+        const navHtml = \`
+          <div class="d-flex justify-content-between mt-3 pt-2 border-top border-custom align-items-center">
+            <span class="text-white-50 fw-bold" style="font-size: 0.7rem;">\${stepIndex + 1} de \${steps.length}</span>
+            <div>
+              <button class="btn btn-sm btn-outline-secondary py-0 px-2 text-white shadow-sm" style="font-size: 0.7rem; pointer-events: auto;" onclick="encerrarTour()">Sair</button>
+              <button class="btn btn-sm btn-primary py-0 px-2 fw-bold text-dark ms-1 shadow-sm" style="font-size: 0.7rem; pointer-events: auto;" onclick="mostrarPassoTour(\${stepIndex + 1})">\${isLast ? 'Concluir' : 'Próximo'}</button>
+            </div>
+          </div>
+        \`;
+
+        const popover = new bootstrap.Popover(el, {
+          title: '<i class="ph-fill ph-info text-accent me-2"></i>' + step.title,
+          content: '<div style="font-size: 0.75rem;" class="text-white-50">' + step.content + '</div>' + navHtml,
+          placement: step.placement,
+          trigger: 'manual',
+          html: true,
+          sanitize: false,
+          customClass: 'tour-popover shadow-lg'
+        });
+
+        popover.show();
+        tourPopovers.push(popover);
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       };
 
       window.encerrarTour = function() {
-          if (tourPopovers.length > 0) {
-              tourPopovers.forEach(p => p.dispose());
-              tourPopovers = [];
-          }
-          document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
-          document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
-          const backdrop = document.getElementById('tourBackdrop');
-          if (backdrop) backdrop.style.display = 'none';
-          
-          document.getElementById('btnAjudaTour').classList.remove('text-accent');
-          tourAtivo = false;
+        if (tourPopovers.length > 0) {
+          tourPopovers.forEach(p => p.dispose());
+          tourPopovers = [];
+        }
+        document.querySelectorAll('.tour-highlight').forEach(el => el.classList.remove('tour-highlight'));
+        document.querySelectorAll('.tour-highlight-parent').forEach(el => el.classList.remove('tour-highlight-parent'));
+        const backdrop = document.getElementById('tourBackdrop');
+        if (backdrop) backdrop.style.display = 'none';
+        document.getElementById('btnAjudaTour')?.classList.remove('text-accent');
+        tourAtivo = false;
       };
 
       // =======================================================================
-      // FUNÇÕES DE VISIBILIDADE FINANCEIRA (OLHO) - PADRÃO OCULTO
+      // VISIBILIDADE FINANCEIRA (OLHO) - PADRÃO OCULTO
       // =======================================================================
       window.toggleVisibilidadeFinanceira = function() {
-          const isOculto = localStorage.getItem('ocultar_valores_financeiros') !== 'false';
-          localStorage.setItem('ocultar_valores_financeiros', !isOculto);
-          aplicarVisibilidadeFinanceira();
+        const isOculto = localStorage.getItem('ocultar_valores_financeiros') !== 'false';
+        localStorage.setItem('ocultar_valores_financeiros', !isOculto);
+        aplicarVisibilidadeFinanceira();
       };
 
       window.aplicarVisibilidadeFinanceira = function() {
-          const isOculto = localStorage.getItem('ocultar_valores_financeiros') !== 'false';
-          const icone = document.getElementById('iconeVisibilidade');
-          if (icone) {
-              icone.className = isOculto ? 'ph-bold ph-eye-slash' : 'ph-bold ph-eye';
-          }
-          
-          document.querySelectorAll('.valor-financeiro').forEach(el => {
-              if (isOculto) {
-                  el.innerText = 'R$ ****';
-              } else {
-                  el.innerText = el.getAttribute('data-valor');
-              }
-          });
+        const isOculto = localStorage.getItem('ocultar_valores_financeiros') !== 'false';
+        const icone = document.getElementById('iconeVisibilidade');
+        if (icone) {
+          icone.className = isOculto ? 'ph-bold ph-eye-slash' : 'ph-bold ph-eye';
+        }
+        document.querySelectorAll('.valor-financeiro').forEach(el => {
+          el.innerText = isOculto ? 'R$ ****' : el.getAttribute('data-valor');
+        });
       };
 
       // =======================================================================
-      // CHECA URL POR COMPROVANTE NA CARGA INICIAL
-      // =======================================================================
-      document.addEventListener("DOMContentLoaded", () => {
-          aplicarVisibilidadeFinanceira();
-          const urlParams = new URLSearchParams(window.location.search);
-          if (urlParams.has('comprovanteSaida')) {
-              const saidaId = urlParams.get('comprovanteSaida');
-              mostrarToast('sucesso', 'Sucesso!', 'Retirada registada com sucesso.');
-
-              const btnImprimir = document.getElementById('btnImprimirComprovanteModal');
-              if (btnImprimir) {
-                  btnImprimir.href = "/movimentacoes/comprovante/" + saidaId;
-              }
-              const modalImp = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalImprimirComprovante'));
-              modalImp.show();
-
-              const url = new URL(window.location.href);
-              url.searchParams.delete('comprovanteSaida');
-              window.history.replaceState({}, document.title, url.toString());
-          }
-      });
-
-      // =======================================================================
-      // FUNÇÃO GENÉRICA DE TOAST (SUCESSO E ERRO)
+      // TOASTS
       // =======================================================================
       function mostrarToast(tipo, titulo, mensagem) {
-          const toastEl = document.getElementById(tipo === 'sucesso' ? 'sucessoToast' : 'erroToast');
-          if (toastEl) {
-              document.getElementById(tipo === 'sucesso' ? 'sucessoTitulo' : 'erroTitulo').innerText = titulo;
-              document.getElementById(tipo === 'sucesso' ? 'sucessoSub' : 'erroSub').innerText = mensagem;
-              
-              const timerEl = document.getElementById(tipo === 'sucesso' ? 'sucessoTimer' : 'erroTimer');
-              if (timerEl) {
-                  timerEl.style.display = 'block';
-                  timerEl.style.animation = 'none';
-                  timerEl.offsetHeight; 
-                  timerEl.style.animation = 'shrinkToast 5s linear forwards';
-              }
+        const toastEl = document.getElementById(tipo === 'sucesso' ? 'sucessoToast' : 'erroToast');
+        if (toastEl) {
+          toastEl.setAttribute('data-bs-autohide', 'true');
+          document.getElementById(tipo === 'sucesso' ? 'sucessoTitulo' : 'erroTitulo').innerText = titulo;
+          document.getElementById(tipo === 'sucesso' ? 'sucessoSub' : 'erroSub').innerText = mensagem;
 
-              const oldInstance = bootstrap.Toast.getInstance(toastEl);
-              if (oldInstance) oldInstance.dispose();
-
-              const toast = new bootstrap.Toast(toastEl, { autohide: true, delay: 5000 });
-              toast.show();
+          const timerEl = document.getElementById(tipo === 'sucesso' ? 'sucessoTimer' : 'erroTimer');
+          if (timerEl) {
+            timerEl.style.display = 'block';
+            timerEl.style.animation = 'none';
+            timerEl.offsetHeight;
+            timerEl.style.animation = 'shrinkToast 5s linear forwards';
           }
+
+          const oldInstance = bootstrap.Toast.getInstance(toastEl);
+          if (oldInstance) oldInstance.dispose();
+          new bootstrap.Toast(toastEl, { autohide: true, delay: 5000 }).show();
+        }
       }
 
       function mostrarToastCarregando(mensagem) {
-          const successToastEl = document.getElementById('sucessoToast');
-          if(!successToastEl) return;
-          document.getElementById('sucessoTitulo').innerText = "A Processar";
-          document.getElementById('sucessoSub').innerText = mensagem;
+        const successToastEl = document.getElementById('sucessoToast');
+        if (!successToastEl) return;
+        document.getElementById('sucessoTitulo').innerText = 'Processando';
+        document.getElementById('sucessoSub').innerText = mensagem;
+        successToastEl.setAttribute('data-bs-autohide', 'false');
 
-          successToastEl.setAttribute('data-bs-autohide', 'false');
+        const timerEl = document.getElementById('sucessoTimer');
+        if (timerEl) timerEl.style.display = 'none';
 
-          const timerEl = document.getElementById('sucessoTimer');
-          if (timerEl) timerEl.style.display = 'none';
-
-          const oldInstance = bootstrap.Toast.getInstance(successToastEl);
-          if (oldInstance) oldInstance.dispose();
-          const successToast = new bootstrap.Toast(successToastEl);
-          successToast.show();
+        const oldInstance = bootstrap.Toast.getInstance(successToastEl);
+        if (oldInstance) oldInstance.dispose();
+        new bootstrap.Toast(successToastEl, { autohide: false }).show();
       }
 
       // =======================================================================
-      // LÓGICA DO GRÁFICO E APPLE SPINNER LOCAL
+      // GRÁFICO CHART.JS & SPINNER LOCAL
       // =======================================================================
       let chartFluxo = null;
-      let visaoGraficoAtual = 'dia'; 
+      let visaoGraficoAtual = 'dia';
       let periodosDisponiveisGrafico = [];
 
       function getAppleSpinner(scale = 1) {
-          return \`<div class="apple-spinner" style="transform: scale(\${scale});">
-                    <div></div><div></div><div></div><div></div><div></div><div></div>
-                    <div></div><div></div><div></div><div></div><div></div><div></div>
-                  </div>\`;
+        return \`<div class="apple-spinner" style="transform: scale(\${scale});">
+          <div></div><div></div><div></div><div></div><div></div><div></div>
+          <div></div><div></div><div></div><div></div><div></div><div></div>
+        </div>\`;
       }
 
       function mostrarSpinnerLocal(elementId, texto = '') {
-          const el = document.getElementById(elementId);
-          if (!el) return;
-          if (el.querySelector('.local-spinner-overlay')) return;
-          
-          const overlay = document.createElement('div');
-          overlay.className = 'local-spinner-overlay text-white-50';
-          overlay.innerHTML = getAppleSpinner(1.2) + (texto ? \`<span class="mt-3 fw-medium" style="font-size: 0.8rem;">\${texto}</span>\` : '');
-          el.appendChild(overlay);
+        const el = document.getElementById(elementId);
+        if (!el || el.querySelector('.local-spinner-overlay')) return;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'local-spinner-overlay text-white-50';
+        overlay.innerHTML = getAppleSpinner(1.2) + (texto ? \`<span class="mt-3 fw-medium" style="font-size: 0.8rem;">\${texto}</span>\` : '');
+        el.appendChild(overlay);
       }
 
       function ocultarSpinnerLocal(elementId) {
-          const el = document.getElementById(elementId);
-          if (!el) return;
-          const overlay = el.querySelector('.local-spinner-overlay');
-          if (overlay) overlay.remove();
+        const el = document.getElementById(elementId);
+        if (!el) return;
+        const overlay = el.querySelector('.local-spinner-overlay');
+        if (overlay) overlay.remove();
       }
 
       async function carregarFiltrosGrafico() {
-          try {
-              const res = await fetch('/api/movimentacoes/periodos');
-              if (res.ok) {
-                  periodosDisponiveisGrafico = await res.json();
-              }
-          } catch(e) {
-              console.error("Erro ao buscar períodos:", e);
+        try {
+          const res = await fetch('/api/movimentacoes/periodos');
+          if (res.ok) {
+            periodosDisponiveisGrafico = await res.json();
           }
-          
-          if (!periodosDisponiveisGrafico || periodosDisponiveisGrafico.length === 0) {
-              const d = new Date();
-              periodosDisponiveisGrafico = [{ mes: d.getMonth() + 1, ano: d.getFullYear() }];
-          }
-          
-          atualizarDropdownGrafico();
+        } catch (e) {
+          console.error('Erro ao buscar períodos:', e);
+        }
+
+        if (!periodosDisponiveisGrafico || periodosDisponiveisGrafico.length === 0) {
+          const d = new Date();
+          periodosDisponiveisGrafico = [{ mes: d.getMonth() + 1, ano: d.getFullYear() }];
+        }
+
+        atualizarDropdownGrafico();
       }
 
       function atualizarDropdownGrafico() {
-          const select = document.getElementById('selectFiltroGrafico');
-          select.innerHTML = '';
-          
-          if (visaoGraficoAtual === 'dia') {
-              const mesesNomes = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
-              
-              const periodosUnicos = [];
-              periodosDisponiveisGrafico.forEach(p => {
-                  if(!periodosUnicos.find(u => u.mes === p.mes && u.ano === p.ano)) {
-                      periodosUnicos.push(p);
-                  }
-              });
-              
-              periodosUnicos.forEach(p => {
-                  const opt = document.createElement('option');
-                  opt.value = \`\${p.mes}-\${p.ano}\`;
-                  opt.text = \`\${mesesNomes[p.mes - 1]} / \${p.ano}\`;
-                  select.appendChild(opt);
-              });
-          } else {
-              const anosUnicos = [...new Set(periodosDisponiveisGrafico.map(p => p.ano))];
-              anosUnicos.forEach(a => {
-                  const opt = document.createElement('option');
-                  opt.value = \`\${a}\`;
-                  opt.text = \`Ano Base: \${a}\`;
-                  select.appendChild(opt);
-              });
-          }
-          
-          buscarDadosGrafico();
+        const select = document.getElementById('selectFiltroGrafico');
+        if (!select) return;
+        select.innerHTML = '';
+
+        if (visaoGraficoAtual === 'dia') {
+          const mesesNomes = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+          const periodosUnicos = [];
+          periodosDisponiveisGrafico.forEach(p => {
+            if (!periodosUnicos.find(u => u.mes === p.mes && u.ano === p.ano)) {
+              periodosUnicos.push(p);
+            }
+          });
+          periodosUnicos.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = \`\${p.mes}-\${p.ano}\`;
+            opt.text = \`\${mesesNomes[p.mes - 1]} / \${p.ano}\`;
+            select.appendChild(opt);
+          });
+        } else {
+          const anosUnicos = [...new Set(periodosDisponiveisGrafico.map(p => p.ano))];
+          anosUnicos.forEach(a => {
+            const opt = document.createElement('option');
+            opt.value = \`\${a}\`;
+            opt.text = \`Ano Base: \${a}\`;
+            select.appendChild(opt);
+          });
+        }
+
+        buscarDadosGrafico();
       }
 
       function alternarVisaoGrafico() {
-          visaoGraficoAtual = visaoGraficoAtual === 'dia' ? 'mes' : 'dia';
-          const btn = document.getElementById('btnToggleVisaoGrafico');
-          
-          if (visaoGraficoAtual === 'dia') {
-              btn.innerHTML = '<i class="ph-bold ph-calendar-blank me-1 text-accent"></i> Ver por Mês';
-          } else {
-              btn.innerHTML = '<i class="ph-bold ph-calendar-blank me-1 text-accent"></i> Ver por Dia';
-          }
-          
-          atualizarDropdownGrafico();
+        visaoGraficoAtual = visaoGraficoAtual === 'dia' ? 'mes' : 'dia';
+        const btn = document.getElementById('btnToggleVisaoGrafico');
+        if (btn) {
+          btn.innerHTML = visaoGraficoAtual === 'dia'
+            ? '<i class="ph ph-calendar-blank me-1 text-accent"></i> Ver por Mês'
+            : '<i class="ph ph-calendar-blank me-1 text-accent"></i> Ver por Dia';
+        }
+        atualizarDropdownGrafico();
       }
 
       async function buscarDadosGrafico() {
-          const val = document.getElementById('selectFiltroGrafico').value;
-          if(!val) return;
-          
-          let url = \`/api/movimentacoes/grafico?visao=\${visaoGraficoAtual}\`;
-          
-          if (visaoGraficoAtual === 'dia') {
-              const [m, a] = val.split('-');
-              url += \`&mes=\${m}&ano=\${a}\`;
+        const select = document.getElementById('selectFiltroGrafico');
+        const val = select ? select.value : '';
+        if (!val) return;
+
+        let url = \`/api/movimentacoes/grafico?visao=\${visaoGraficoAtual}\`;
+        if (visaoGraficoAtual === 'dia') {
+          const [m, a] = val.split('-');
+          url += \`&mes=\${m}&ano=\${a}\`;
+        } else {
+          url += \`&ano=\${val}\`;
+        }
+
+        mostrarSpinnerLocal('containerGrafico', 'Atualizando Gráfico...');
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            const dados = await res.json();
+            renderizarGrafico(dados.labels, dados.entradas, dados.saidas);
           } else {
-              url += \`&ano=\${val}\`;
+            renderizarMockGrafico();
           }
-
-          mostrarSpinnerLocal('containerGrafico', 'Atualizando Gráfico...');
-
-          try {
-              const res = await fetch(url);
-              if (res.ok) {
-                  const dados = await res.json();
-                  renderizarGrafico(dados.labels, dados.entradas, dados.saidas);
-              } else {
-                  renderizarMockGrafico();
-              }
-          } catch(e) {
-              renderizarMockGrafico();
-          } finally {
-              ocultarSpinnerLocal('containerGrafico');
-          }
+        } catch (e) {
+          renderizarMockGrafico();
+        } finally {
+          ocultarSpinnerLocal('containerGrafico');
+        }
       }
 
       function renderizarMockGrafico() {
-          let labels = [];
-          
-          if(visaoGraficoAtual === 'dia') {
-              let ano = new Date().getFullYear();
-              let mes = new Date().getMonth() + 1;
-              const val = document.getElementById('selectFiltroGrafico').value;
-              
-              if (val && val.includes('-')) {
-                  const partes = val.split('-');
-                  mes = parseInt(partes[0], 10);
-                  ano = parseInt(partes[1], 10);
-              }
-              
-              const diasNoMes = new Date(ano, mes, 0).getDate();
-              labels = Array.from({length: diasNoMes}, (_, i) => i + 1);
-          } else {
-              labels = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+        let labels = [];
+        if (visaoGraficoAtual === 'dia') {
+          let ano = new Date().getFullYear();
+          let mes = new Date().getMonth() + 1;
+          const val = document.getElementById('selectFiltroGrafico')?.value || '';
+          if (val.includes('-')) {
+            const partes = val.split('-');
+            mes = parseInt(partes[0], 10);
+            ano = parseInt(partes[1], 10);
           }
-          
-          const entradas = labels.map(() => Math.floor(Math.random() * 8000));
-          const saidas = labels.map(() => Math.floor(Math.random() * 5000));
-          
-          renderizarGrafico(labels, entradas, saidas);
+          const diasNoMes = new Date(ano, mes, 0).getDate();
+          labels = Array.from({ length: diasNoMes }, (_, i) => i + 1);
+        } else {
+          labels = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+        }
+        renderizarGrafico(labels, labels.map(() => 0), labels.map(() => 0));
+      }
+
+      const crosshairVerticalPlugin = {
+        id: 'crosshairVertical',
+        afterDatasetsDraw(chart) {
+          const active = chart.tooltip && chart.tooltip.getActiveElements();
+          if (!active || active.length === 0) return;
+
+          const ctx = chart.ctx;
+          const x = active[0].element.x;
+          const topY = chart.chartArea.top;
+          const bottomY = chart.chartArea.bottom;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([4, 4]);
+          ctx.moveTo(x, topY);
+          ctx.lineTo(x, bottomY);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+          ctx.stroke();
+          ctx.restore();
+        }
+      };
+
+      function criarGradienteArea(chart, corTopo, corBase) {
+        const area = chart.chartArea;
+        if (!area) return corTopo;
+        const grad = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+        grad.addColorStop(0, corTopo);
+        grad.addColorStop(1, corBase);
+        return grad;
       }
 
       function renderizarGrafico(labels, dataEntradas, dataSaidas) {
-          const canvas = document.getElementById('graficoFluxo');
-          if(!canvas) return;
-          
-          const ctx = canvas.getContext('2d');
-          
-          if (chartFluxo) {
-              chartFluxo.destroy();
-          }
+        const canvas = document.getElementById('graficoFluxo');
+        if (!canvas) return;
 
-          chartFluxo = new Chart(ctx, {
-              type: 'bar',
-              data: {
-                  labels: labels,
-                  datasets: [
-                      {
-                          label: 'Entradas (R$)',
-                          data: dataEntradas,
-                          backgroundColor: 'rgba(8, 192, 104, 0.85)',
-                          borderColor: 'rgba(8, 192, 104, 1)',
-                          borderWidth: 1,
-                          borderRadius: 4
-                      },
-                      {
-                          label: 'Saídas (R$)',
-                          data: dataSaidas,
-                          backgroundColor: 'rgba(220, 53, 69, 0.85)',
-                          borderColor: 'rgba(220, 53, 69, 1)',
-                          borderWidth: 1,
-                          borderRadius: 4
-                      }
-                  ]
+        const ctx = canvas.getContext('2d');
+        if (chartFluxo) chartFluxo.destroy();
+
+        chartFluxo = new Chart(ctx, {
+          type: 'line',
+          plugins: [crosshairVerticalPlugin],
+          data: {
+            labels: labels,
+            datasets: [
+              {
+                label: 'Entradas',
+                data: dataEntradas,
+                borderColor: '#08c068',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.42,
+                cubicInterpolationMode: 'monotone',
+                backgroundColor: function(context) {
+                  return criarGradienteArea(context.chart, 'rgba(8, 192, 104, 0.34)', 'rgba(8, 192, 104, 0.0)');
+                },
+                pointRadius: 0,
+                pointHitRadius: 18,
+                pointHoverRadius: 6,
+                pointHoverBackgroundColor: '#08c068',
+                pointHoverBorderColor: '#1f1f1f',
+                pointHoverBorderWidth: 2.5
               },
-              options: {
-                  responsive: true,
-                  maintainAspectRatio: false,
-                  interaction: { mode: 'index', intersect: false },
-                  plugins: {
-                      legend: { position: 'top', labels: { boxWidth: 12, usePointStyle: true, font: { size: 11, family: "'Segoe UI', sans-serif" }, color: 'rgba(255,255,255,0.7)' } },
-                      tooltip: {
-                          backgroundColor: '#1f1f1f',
-                          titleColor: '#fff',
-                          bodyColor: '#fff',
-                          borderColor: 'rgba(255,255,255,0.1)',
-                          borderWidth: 1,
-                          titleFont: { size: 13, family: "'Segoe UI', sans-serif" },
-                          bodyFont: { size: 12, family: "'Segoe UI', sans-serif" },
-                          padding: 10,
-                          callbacks: {
-                              label: function(context) {
-                                  let label = context.dataset.label || '';
-                                  if (label) { label = label.replace('(R$)', '').trim() + ': '; }
-                                  if (context.parsed.y !== null) {
-                                      label += new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(context.parsed.y);
-                                  }
-                                  return label;
-                              }
-                          }
-                      }
-                  },
-                  scales: {
-                      y: { 
-                          beginAtZero: true, 
-                          grid: { color: 'rgba(255, 255, 255, 0.05)' }, 
-                          ticks: { color: 'rgba(255,255,255,0.4)', font: { size: 10 }, callback: function(value) { return 'R$ ' + value; } } 
-                      },
-                      x: { 
-                          grid: { display: false }, 
-                          ticks: { 
-                              color: 'rgba(255,255,255,0.4)',
-                              font: { size: 10 },
-                              autoSkip: false,
-                              maxRotation: 0
-                          } 
-                      }
-                  }
+              {
+                label: 'Saídas',
+                data: dataSaidas,
+                borderColor: '#dc3545',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.42,
+                cubicInterpolationMode: 'monotone',
+                backgroundColor: function(context) {
+                  return criarGradienteArea(context.chart, 'rgba(220, 53, 69, 0.30)', 'rgba(220, 53, 69, 0.0)');
+                },
+                pointRadius: 0,
+                pointHitRadius: 18,
+                pointHoverRadius: 6,
+                pointHoverBackgroundColor: '#dc3545',
+                pointHoverBorderColor: '#1f1f1f',
+                pointHoverBorderWidth: 2.5
               }
-          });
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                position: 'bottom',
+                align: 'center',
+                labels: {
+                  boxWidth: 8,
+                  boxHeight: 8,
+                  padding: 16,
+                  usePointStyle: true,
+                  pointStyle: 'circle',
+                  font: { size: 11, weight: '500' },
+                  color: 'rgba(255, 255, 255, 0.78)'
+                }
+              },
+              tooltip: {
+                backgroundColor: '#1c1c1c',
+                titleColor: 'rgba(255, 255, 255, 0.92)',
+                bodyColor: '#ffffff',
+                borderColor: 'rgba(255, 255, 255, 0.12)',
+                borderWidth: 1,
+                cornerRadius: 8,
+                padding: 12,
+                boxPadding: 6,
+                usePointStyle: true,
+                titleMarginBottom: 8,
+                callbacks: {
+                  title: function(items) {
+                    if (!items || !items.length) return '';
+                    const lbl = items[0].label;
+                    return visaoGraficoAtual === 'dia' ? ('Dia ' + String(lbl).padStart(2, '0')) : lbl;
+                  },
+                  label: function(context) {
+                    const nome = context.dataset.label || '';
+                    const valor = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(context.parsed.y || 0);
+                    return ' ' + nome + ': ' + valor;
+                  }
+                }
+              }
+            },
+            scales: {
+              y: {
+                beginAtZero: true,
+                border: { display: false },
+                grid: { color: 'rgba(255, 255, 255, 0.06)' },
+                ticks: {
+                  padding: 8,
+                  color: 'rgba(255, 255, 255, 0.45)',
+                  font: { size: 10 },
+                  callback: function(value) {
+                    return 'R$ ' + Number(value).toLocaleString('pt-BR');
+                  }
+                }
+              },
+              x: {
+                border: { display: false },
+                grid: { display: false },
+                ticks: {
+                  padding: 6,
+                  color: 'rgba(255, 255, 255, 0.45)',
+                  font: { size: 10 },
+                  autoSkip: true,
+                  maxTicksLimit: 12,
+                  maxRotation: 0
+                }
+              }
+            }
+          }
+        });
       }
 
       function mostrarSkeletonGlobais() {
-          mostrarSpinnerLocal('painel-resumo-container', 'Calculando...');
-          mostrarSpinnerLocal('containerGrafico', 'Atualizando Gráfico...');
-          mostrarSpinnerLocal('containerTabela', 'Atualizando Tabela...');
+        mostrarSpinnerLocal('painel-resumo-container', 'Calculando...');
+        mostrarSpinnerLocal('containerGrafico', 'Atualizando Gráfico...');
+        mostrarSpinnerLocal('containerTabela', 'Atualizando Extrato...');
       }
 
       function ocultarSkeletonGlobais() {
-          ocultarSpinnerLocal('painel-resumo-container');
-          ocultarSpinnerLocal('containerGrafico');
-          ocultarSpinnerLocal('containerTabela');
+        ocultarSpinnerLocal('painel-resumo-container');
+        ocultarSpinnerLocal('containerGrafico');
+        ocultarSpinnerLocal('containerTabela');
       }
-
-      mostrarSkeletonGlobais();
-
-      if (document.readyState === 'complete') {
-          setTimeout(() => {
-              ocultarSkeletonGlobais();
-              carregarFiltrosGrafico();
-          }, 100);
-      } else {
-          window.addEventListener('load', () => {
-              ocultarSkeletonGlobais();
-              carregarFiltrosGrafico();
-          });
-      }
-
-      window.addEventListener('beforeunload', () => {
-          mostrarSkeletonGlobais();
-      });
 
       // =======================================================================
-      // AJAX PARA FILTROS E PAGINAÇÃO 
+      // AJAX PARA FILTROS E PAGINAÇÃO
       // =======================================================================
       async function prepararBuscaSimples(event, form, titleMsg) {
-          if (event) event.preventDefault();
-          
-          mostrarSkeletonGlobais();
+        if (event) event.preventDefault();
+        mostrarSkeletonGlobais();
 
-          try {
-              const formData = new FormData(form);
-              const queryString = new URLSearchParams(formData).toString();
-              const url = form.action + '?' + queryString;
+        try {
+          const url = form.action + '?' + new URLSearchParams(new FormData(form)).toString();
+          const response = await fetch(url, { method: 'GET' });
+          if (response.ok) {
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
 
-              const response = await fetch(url, { method: 'GET' });
-              if (response.ok) {
-                  const html = await response.text();
-                  const parser = new DOMParser();
-                  const doc = parser.parseFromString(html, 'text/html');
+            const oldContent = document.querySelector('.content');
+            const newContent = doc.querySelector('.content');
+            if (oldContent && newContent) oldContent.innerHTML = newContent.innerHTML;
 
-                  const oldContent = document.querySelector('.content');
-                  const newContent = doc.querySelector('.content');
-                  if (oldContent && newContent) {
-                      oldContent.innerHTML = newContent.innerHTML;
-                  }
-                  
-                  atualizarModaisDinamicos(doc);
-                  if (typeof aplicarVisibilidadeFinanceira === 'function') aplicarVisibilidadeFinanceira();
+            atualizarModaisDinamicos(doc);
+            aplicarVisibilidadeFinanceira();
+            atualizarParallaxHero(true);
 
-                  window.history.pushState({}, '', url);
-                  mostrarToast('sucesso', 'Busca Concluída!', titleMsg);
-                  
-                  carregarFiltrosGrafico();
-              } else {
-                  mostrarToast('erro', 'Erro', 'Não foi possível realizar a busca.');
-              }
-          } catch (err) {
-              console.error(err);
-              mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua rede e tente novamente.');
-          } finally {
-              ocultarSkeletonGlobais(); 
+            window.history.pushState({}, '', url);
+            mostrarToast('sucesso', 'Busca Concluída!', titleMsg);
+            carregarFiltrosGrafico();
+          } else {
+            mostrarToast('erro', 'Erro', 'Não foi possível realizar a busca.');
           }
+        } catch (err) {
+          mostrarToast('erro', 'Falha de Conexão', 'Verifique a sua rede e tente novamente.');
+        } finally {
+          ocultarSkeletonGlobais();
+        }
       }
 
       function limparFiltros() {
-          const form = document.getElementById('formFiltro');
-          if (form) {
-              form.querySelectorAll('input').forEach(i => i.value = '');
-              form.querySelectorAll('select').forEach(s => s.selectedIndex = 0);
-              prepararBuscaSimples(null, form, 'Os filtros foram removidos!');
-          }
+        const form = document.getElementById('formFiltro');
+        if (form) {
+          form.querySelectorAll('input').forEach(i => { i.value = ''; });
+          form.querySelectorAll('select').forEach(s => { s.selectedIndex = 0; });
+          prepararBuscaSimples(null, form, 'Os filtros foram removidos!');
+        }
       }
 
       async function navegarPagina(event, url) {
-          event.preventDefault();
-          mostrarSkeletonGlobais();
-          try {
-              const response = await fetch(url, { method: 'GET' });
-              if (response.ok) {
-                  const html = await response.text();
-                  const parser = new DOMParser();
-                  const doc = parser.parseFromString(html, 'text/html');
+        event.preventDefault();
+        mostrarSkeletonGlobais();
+        try {
+          const response = await fetch(url, { method: 'GET' });
+          if (response.ok) {
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
 
-                  const oldContent = document.querySelector('.content');
-                  const newContent = doc.querySelector('.content');
-                  if (oldContent && newContent) {
-                      oldContent.innerHTML = newContent.innerHTML;
-                  }
-                  
-                  atualizarModaisDinamicos(doc);
-                  if (typeof aplicarVisibilidadeFinanceira === 'function') aplicarVisibilidadeFinanceira();
+            const oldContent = document.querySelector('.content');
+            const newContent = doc.querySelector('.content');
+            if (oldContent && newContent) oldContent.innerHTML = newContent.innerHTML;
 
-                  window.history.pushState({}, '', url);
-                  
-                  carregarFiltrosGrafico();
-              } else {
-                  mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
-              }
-          } catch (err) {
-              mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
+            atualizarModaisDinamicos(doc);
+            aplicarVisibilidadeFinanceira();
+            atualizarParallaxHero(true);
+
+            window.history.pushState({}, '', url);
+            carregarFiltrosGrafico();
+          } else {
+            mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
           }
+        } catch (err) {
+          mostrarToast('erro', 'Erro', 'Falha ao carregar a página.');
+        } finally {
+          ocultarSkeletonGlobais();
+        }
       }
 
       function atualizarModaisDinamicos(doc) {
-          const staticModals = ['modalRelatorio', 'novaEntradaModal', 'novaSaidaModal', 'sidebarMenu', 'modalImprimirComprovante'];
-          document.querySelectorAll('.modal').forEach(m => {
-              if (!staticModals.includes(m.id)) m.remove();
-          });
-          doc.querySelectorAll('.modal').forEach(m => {
-              if (!staticModals.includes(m.id)) document.body.appendChild(m.cloneNode(true));
-          });
+        const staticModals = [
+          'modalRelatorio',
+          'novaEntradaModal',
+          'novaSaidaModal',
+          'sidebarMenu',
+          'modalImprimirComprovante',
+          'modalFotoPerfil',
+          'modalMeuPerfil'
+        ];
+        document.querySelectorAll('.modal').forEach(m => {
+          if (!staticModals.includes(m.id)) m.remove();
+        });
+        doc.querySelectorAll('.modal').forEach(m => {
+          if (!staticModals.includes(m.id)) document.body.appendChild(m.cloneNode(true));
+        });
       }
 
       // =======================================================================
-      // LÓGICA DO CANVAS DE ASSINATURA
+      // CANVAS DE ASSINATURA DIGITAL
       // =======================================================================
       const canvases = {
-          'canvasEntrada': { ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaEntradaHidden' },
-          'canvasSaida': { ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaSaidaHidden' }
+        canvasEntrada: { ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaEntradaHidden', bound: false },
+        canvasSaida: { ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaSaidaHidden', bound: false }
       };
 
       function initCanvas(canvasId) {
-          const canvas = document.getElementById(canvasId);
-          if(!canvas) return;
-          
-          const rect = canvas.getBoundingClientRect();
-          const dpr = window.devicePixelRatio || 1;
-          canvas.width = rect.width * dpr;
-          canvas.height = rect.height * dpr;
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
 
-          const ctx = canvas.getContext('2d');
-          ctx.scale(dpr, dpr);
-          
-          ctx.strokeStyle = "#1f1f1f"; 
-          ctx.lineWidth = 1.2;
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          
-          canvases[canvasId].ctx = ctx;
-          canvases[canvasId].empty = true;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
 
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+        ctx.strokeStyle = '#1f1f1f';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        const state = canvases[canvasId];
+        state.ctx = ctx;
+        state.empty = true;
+        document.getElementById(state.hiddenId).value = '';
+
+        if (!state.bound) {
+          state.bound = true;
           canvas.addEventListener('mousedown', (e) => startDrawing(e, canvasId));
           canvas.addEventListener('mousemove', (e) => draw(e, canvasId));
           canvas.addEventListener('mouseup', () => stopDrawing(canvasId));
@@ -1366,192 +1700,216 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
           canvas.addEventListener('touchstart', (e) => startDrawing(e, canvasId), { passive: false });
           canvas.addEventListener('touchmove', (e) => draw(e, canvasId), { passive: false });
           canvas.addEventListener('touchend', () => stopDrawing(canvasId));
+        }
       }
 
       function getPos(e, canvas) {
-          const rect = canvas.getBoundingClientRect();
-          let clientX = e.clientX;
-          let clientY = e.clientY;
-          if (e.touches && e.touches.length > 0) {
-              clientX = e.touches[0].clientX;
-              clientY = e.touches[0].clientY;
-          }
-          return { x: clientX - rect.left, y: clientY - rect.top };
+        const rect = canvas.getBoundingClientRect();
+        let clientX = e.clientX;
+        let clientY = e.clientY;
+        if (e.touches && e.touches.length > 0) {
+          clientX = e.touches[0].clientX;
+          clientY = e.touches[0].clientY;
+        }
+        return { x: clientX - rect.left, y: clientY - rect.top };
       }
 
       function startDrawing(e, canvasId) {
-          e.preventDefault();
-          const canvas = document.getElementById(canvasId);
-          const state = canvases[canvasId];
-          state.isDrawing = true;
-          state.empty = false;
-          
-          const pos = getPos(e, canvas);
-          state.ctx.beginPath();
-          state.ctx.moveTo(pos.x, pos.y);
+        e.preventDefault();
+        const canvas = document.getElementById(canvasId);
+        const state = canvases[canvasId];
+        state.isDrawing = true;
+        state.empty = false;
+
+        const pos = getPos(e, canvas);
+        state.ctx.beginPath();
+        state.ctx.moveTo(pos.x, pos.y);
       }
 
       function draw(e, canvasId) {
-          const state = canvases[canvasId];
-          if (!state.isDrawing) return;
-          e.preventDefault();
-          
-          const canvas = document.getElementById(canvasId);
-          const pos = getPos(e, canvas);
-          state.ctx.lineTo(pos.x, pos.y);
-          state.ctx.stroke();
+        const state = canvases[canvasId];
+        if (!state.isDrawing) return;
+        e.preventDefault();
+
+        const canvas = document.getElementById(canvasId);
+        const pos = getPos(e, canvas);
+        state.ctx.lineTo(pos.x, pos.y);
+        state.ctx.stroke();
       }
 
       function stopDrawing(canvasId) {
-          const state = canvases[canvasId];
-          if(state.isDrawing) {
-              state.isDrawing = false;
-              const canvas = document.getElementById(canvasId);
-              document.getElementById(state.hiddenId).value = canvas.toDataURL('image/png');
-          }
+        const state = canvases[canvasId];
+        if (state.isDrawing) {
+          state.isDrawing = false;
+          const canvas = document.getElementById(canvasId);
+          document.getElementById(state.hiddenId).value = canvas.toDataURL('image/png');
+        }
       }
 
       function limparAssinatura(canvasId) {
-          const canvas = document.getElementById(canvasId);
-          const state = canvases[canvasId];
+        const canvas = document.getElementById(canvasId);
+        const state = canvases[canvasId];
+        if (state.ctx && canvas) {
           state.ctx.clearRect(0, 0, canvas.width, canvas.height);
-          state.empty = true;
-          document.getElementById(state.hiddenId).value = "";
+        }
+        state.empty = true;
+        document.getElementById(state.hiddenId).value = '';
       }
 
       document.getElementById('novaEntradaModal').addEventListener('shown.bs.modal', function () { initCanvas('canvasEntrada'); });
       document.getElementById('novaSaidaModal').addEventListener('shown.bs.modal', function () { initCanvas('canvasSaida'); });
 
       function maskMoeda(i) {
-          let v = i.value.replace(/\\D/g,'');
-          if(!v) { i.value = ''; return; }
-          v = (v/100).toFixed(2) + '';
-          v = v.replace(".", ",");
-          v = v.replace(/(\\d)(?=(\\d{3})+(?!\\d))/g, "$1.");
-          i.value = v;
+        let v = i.value.replace(/\\D/g, '');
+        if (!v) { i.value = ''; return; }
+        v = (v / 100).toFixed(2) + '';
+        v = v.replace('.', ',');
+        v = v.replace(/(\\d)(?=(\\d{3})+(?!\\d))/g, '$1.');
+        i.value = v;
       }
 
       // =======================================================================
-      // SUBMISSÃO AJAX COM INTERCEPTADOR DE COMPROVANTE
+      // SUBMISSÃO AJAX COM INTERCEPTADOR DE COMPROVANTE PDF
       // =======================================================================
       let isSubmitting = false;
 
       function prepararEnvio(event, form, titleMsg) {
-          event.preventDefault();
-          if (isSubmitting) return;
+        event.preventDefault();
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+        if (isSubmitting) return;
 
-          const canvasId = form.id === 'formEntrada' ? 'canvasEntrada' : 'canvasSaida';
-          if (canvases[canvasId].empty) {
-              mostrarToast('erro', 'Atenção', 'Por favor, preencha a assinatura antes de guardar.');
-              return;
-          }
-
-          submeter(form, titleMsg);
+        const canvasId = form.id === 'formEntrada' ? 'canvasEntrada' : 'canvasSaida';
+        if (canvases[canvasId].empty) {
+          mostrarToast('erro', 'Atenção', 'Por favor, preencha a assinatura antes de salvar.');
+          return;
+        }
+        submeter(form, titleMsg);
       }
 
       function prepararSubmissaoSimples(event, form, titleMsg) {
-          event.preventDefault();
-          if (isSubmitting) return;
-          submeter(form, titleMsg);
+        event.preventDefault();
+        if (!form.checkValidity()) { form.reportValidity(); return; }
+        if (isSubmitting) return;
+        submeter(form, titleMsg);
       }
 
       async function submeter(form, titleMsg) {
-          const inputMoeda = form.querySelector('.mask-moeda');
-          if(inputMoeda && inputMoeda.value) {
-              inputMoeda.value = inputMoeda.value.replace(/\\./g, '').replace(',', '.');
+        const inputMoeda = form.querySelector('.mask-moeda');
+        const valorOriginalFmt = inputMoeda ? inputMoeda.value : '';
+        if (inputMoeda && inputMoeda.value) {
+          inputMoeda.value = inputMoeda.value.replace(/\\./g, '').replace(',', '.');
+        }
+
+        const modalEl = form.closest('.modal');
+        if (modalEl) {
+          const modal = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
+          modal.hide();
+        }
+
+        mostrarToastCarregando('Salvando movimentação...');
+        isSubmitting = true;
+
+        try {
+          const formData = new URLSearchParams();
+          new FormData(form).forEach((value, key) => formData.append(key, value));
+
+          const response = await fetch(form.action, {
+            method: form.method || 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData.toString()
+          });
+
+          if (response.ok) {
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+
+            const oldContent = document.querySelector('.content');
+            const newContent = doc.querySelector('.content');
+            if (oldContent && newContent) oldContent.innerHTML = newContent.innerHTML;
+
+            atualizarModaisDinamicos(doc);
+            aplicarVisibilidadeFinanceira();
+            atualizarParallaxHero(true);
+
+            form.reset();
+            const dtInput = form.querySelector('input[type="date"]');
+            if (dtInput && (form.id === 'formEntrada' || form.id === 'formSaida')) {
+              dtInput.value = new Date().toISOString().split('T')[0];
+            }
+            if (form.id === 'formEntrada') limparAssinatura('canvasEntrada');
+            if (form.id === 'formSaida') limparAssinatura('canvasSaida');
+
+            carregarFiltrosGrafico();
+
+            const responseUrl = new URL(response.url);
+            if (responseUrl.searchParams.has('comprovanteSaida')) {
+              const saidaId = responseUrl.searchParams.get('comprovanteSaida');
+              mostrarToast('sucesso', 'Concluído!', titleMsg);
+
+              const btnImprimir = document.getElementById('btnImprimirComprovanteModal');
+              if (btnImprimir) btnImprimir.href = '/movimentacoes/comprovante/' + saidaId;
+              bootstrap.Modal.getOrCreateInstance(document.getElementById('modalImprimirComprovante')).show();
+            } else {
+              mostrarToast('sucesso', 'Concluído!', titleMsg);
+            }
+          } else {
+            if (inputMoeda) inputMoeda.value = valorOriginalFmt;
+            mostrarToast('erro', 'Erro', 'Não foi possível salvar os dados no servidor.');
           }
-
-          const modalEl = form.closest('.modal');
-          if (modalEl) {
-              const modal = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
-              modal.hide();
-          }
-
-          mostrarToastCarregando("A aguardar envio...");
-
-          isSubmitting = true;
-
-          try {
-              const formData = new URLSearchParams();
-              new FormData(form).forEach((value, key) => formData.append(key, value));
-
-              const response = await fetch(form.action, {
-                  method: form.method || 'POST',
-                  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                  body: formData.toString()
-              });
-
-              if (response.ok) {
-                  const html = await response.text();
-                  const parser = new DOMParser();
-                  const doc = parser.parseFromString(html, 'text/html');
-
-                  const oldContent = document.querySelector('.content');
-                  const newContent = doc.querySelector('.content');
-                  if (oldContent && newContent) {
-                      oldContent.innerHTML = newContent.innerHTML;
-                  }
-
-                  atualizarModaisDinamicos(doc);
-                  if (typeof aplicarVisibilidadeFinanceira === 'function') aplicarVisibilidadeFinanceira();
-
-                  form.reset();
-                  if (form.id === 'formEntrada') limparAssinatura('canvasEntrada');
-                  if (form.id === 'formSaida') limparAssinatura('canvasSaida');
-                  
-                  carregarFiltrosGrafico();
-
-                  const responseUrl = new URL(response.url);
-                  if (responseUrl.searchParams.has('comprovanteSaida')) {
-                      const saidaId = responseUrl.searchParams.get('comprovanteSaida');
-                      mostrarToast('sucesso', 'Concluído!', titleMsg);
-                      
-                      const btnImprimir = document.getElementById('btnImprimirComprovanteModal');
-                      if (btnImprimir) {
-                          btnImprimir.href = "/movimentacoes/comprovante/" + saidaId;
-                      }
-                      const modalImp = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalImprimirComprovante'));
-                      modalImp.show();
-                  } else {
-                      mostrarToast('sucesso', 'Concluído!', titleMsg);
-                  }
-              } else {
-                  mostrarToast('erro', 'Erro', 'Não foi possível salvar os dados no servidor.');
-              }
-          } catch (err) {
-              console.error(err);
-              mostrarToast('erro', 'Falha de Conexão', 'Verifique sua internet e tente novamente.');
-          } finally {
-              isSubmitting = false;
-          }
+        } catch (err) {
+          if (inputMoeda) inputMoeda.value = valorOriginalFmt;
+          mostrarToast('erro', 'Falha de Conexão', 'Verifique sua internet e tente novamente.');
+        } finally {
+          isSubmitting = false;
+        }
       }
 
-      // ==========================================
-      // LÓGICA DE EXPORTAÇÃO EXCEL
-      // ==========================================
+      // =======================================================================
+      // EXPORTAÇÃO EXCEL
+      // =======================================================================
       function baixarRelatorioExcel() {
-          const dataInicio = document.getElementById('relatorioDataInicio').value;
-          const dataFim = document.getElementById('relatorioDataFim').value;
-          
-          const colsMarcadas = Array.from(document.querySelectorAll('.chk-coluna:checked')).map(cb => cb.value).join(',');
-          
-          if (!colsMarcadas) {
-              mostrarToast('erro', 'Atenção', 'Selecione pelo menos uma coluna para exportar no relatório.');
-              return;
-          }
-          
-          let url = \`/exportar/movimentacoes?cols=\${colsMarcadas}\`;
-          
-          if(dataInicio) url += \`&data_inicio=\${dataInicio}\`;
-          if(dataFim) url += \`&data_fim=\${dataFim}\`;
+        const dataInicio = document.getElementById('relatorioDataInicio').value;
+        const dataFim = document.getElementById('relatorioDataFim').value;
+        const colsMarcadas = Array.from(document.querySelectorAll('.chk-coluna:checked')).map(cb => cb.value).join(',');
 
-          window.open(url, '_blank');
+        if (!colsMarcadas) {
+          mostrarToast('erro', 'Atenção', 'Selecione pelo menos uma coluna para exportar no relatório.');
+          return;
+        }
 
-          const modalRelatorio = bootstrap.Modal.getInstance(document.getElementById('modalRelatorio'));
-          if (modalRelatorio) modalRelatorio.hide();
-          
-          mostrarToast('sucesso', 'Download Iniciado!', 'O seu relatório Excel está sendo baixado.');
+        let url = \`/exportar/movimentacoes?cols=\${colsMarcadas}\`;
+        if (dataInicio) url += \`&data_inicio=\${dataInicio}\`;
+        if (dataFim) url += \`&data_fim=\${dataFim}\`;
+
+        window.ignorarSkeletonMenu = true;
+        window.open(url, '_blank');
+
+        bootstrap.Modal.getInstance(document.getElementById('modalRelatorio'))?.hide();
+        mostrarToast('sucesso', 'Download Iniciado!', 'O seu relatório Excel está sendo baixado.');
       }
+
+      // =======================================================================
+      // INICIALIZAÇÃO DA VIEW
+      // =======================================================================
+      document.addEventListener('DOMContentLoaded', () => {
+        aplicarVisibilidadeFinanceira();
+        iniciarParallaxHero();
+        carregarFiltrosGrafico();
+
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.has('comprovanteSaida')) {
+          const saidaId = urlParams.get('comprovanteSaida');
+          mostrarToast('sucesso', 'Sucesso!', 'Retirada registrada com sucesso.');
+
+          const btnImprimir = document.getElementById('btnImprimirComprovanteModal');
+          if (btnImprimir) btnImprimir.href = '/movimentacoes/comprovante/' + saidaId;
+          bootstrap.Modal.getOrCreateInstance(document.getElementById('modalImprimirComprovante')).show();
+
+          const url = new URL(window.location.href);
+          url.searchParams.delete('comprovanteSaida');
+          window.history.replaceState({}, document.title, url.toString());
+        }
+      });
     </script>
     <script src="./script/checkLogin.js"></script>
   </body>

@@ -590,6 +590,39 @@ function menuLateral(usuario, rotaAtiva = "") {
         transform: translate3d(115%, 0, 0) scale(0.98) !important;
         opacity: 0 !important;
       }
+
+      /* Animação global Rubber Band suave (estilo Apple) para todos os modais */
+      @keyframes ecoflowModalRubberBand {
+        0% {
+          opacity: 0;
+          transform: translate3d(0, 8px, 0) scale3d(0.95, 0.95, 1);
+        }
+        48% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale3d(1.016, 0.992, 1);
+        }
+        74% {
+          transform: translate3d(0, 0, 0) scale3d(0.996, 1.004, 1);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+        }
+      }
+      .modal.fade {
+        transition: opacity 0.16s ease-out !important;
+      }
+      .modal.fade .modal-dialog {
+        transform: none !important;
+        transition: none !important;
+      }
+      .modal.show .modal-content.ecoflow-modal-rubber-in {
+        will-change: transform, opacity;
+        animation: ecoflowModalRubberBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+      }
+      .modal-backdrop.fade {
+        transition: opacity 0.2s linear !important;
+      }
     </style>
 
     ${toggleBtnHtml}
@@ -771,6 +804,24 @@ function menuLateral(usuario, rotaAtiva = "") {
               const toastEl = e.target;
               if (!toastEl || !toastEl.classList.contains('toast')) return;
               toastEl.classList.remove('ecoflow-toast-in', 'ecoflow-toast-out');
+          });
+      }
+
+      // Controla globalmente o Rubber Band suave na abertura de todos os modais do sistema
+      if (!window.__ecoflowModalRubberInit) {
+          window.__ecoflowModalRubberInit = true;
+
+          document.addEventListener('show.bs.modal', (e) => {
+              const content = e.target && e.target.querySelector('.modal-content');
+              if (!content) return;
+              content.classList.remove('ecoflow-modal-rubber-in');
+              void content.offsetWidth;
+              content.classList.add('ecoflow-modal-rubber-in');
+          });
+
+          document.addEventListener('hidden.bs.modal', (e) => {
+              const content = e.target && e.target.querySelector('.modal-content');
+              if (content) content.classList.remove('ecoflow-modal-rubber-in');
           });
       }
 

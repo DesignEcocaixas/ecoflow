@@ -438,41 +438,10 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               transform-origin: top center;
           }
 
-          /* Animação Rubber Band suave estilo Apple nos modais (sem desfoque) */
-          @keyframes kanbanModalRubberBand {
-              0% {
-                  opacity: 0;
-                  transform: translate3d(0, 8px, 0) scale3d(0.95, 0.95, 1);
-              }
-              48% {
-                  opacity: 1;
-                  transform: translate3d(0, 0, 0) scale3d(1.016, 0.992, 1);
-              }
-              74% {
-                  transform: translate3d(0, 0, 0) scale3d(0.996, 1.004, 1);
-              }
-              100% {
-                  opacity: 1;
-                  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
-              }
-          }
-          .modal.fade {
-              transition: opacity 0.16s ease-out !important;
-          }
-          .modal.fade .modal-dialog {
-              transform: none !important;
-              transition: none !important;
-          }
-          .modal.show .modal-content.kanban-rubber-in {
-              will-change: transform, opacity;
-              animation: kanbanModalRubberBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-          }
+          /* Animação Rubber Band suave ao criar card na coluna */
           .kanban-card.kanban-card-rubber-in {
               will-change: transform, opacity;
-              animation: kanbanModalRubberBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-          }
-          .modal-backdrop.fade {
-              transition: opacity 0.2s linear !important;
+              animation: ecoflowModalRubberBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
           }
 
           /* KANBAN BOARD & SNAPPING */
@@ -2492,20 +2461,6 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   return { ...resolved, modifiers: mods };
               };
               inst._config._scaleXYReady = true;
-          });
-
-          // Reproduz o Rubber Band apenas nos modais do Kanban (ignorando modais do menu lateral)
-          document.addEventListener('show.bs.modal', (e) => {
-              if (!e.target || e.target.id === 'modalFotoPerfil' || e.target.id === 'modalMeuPerfil') return;
-              const content = e.target.querySelector('.modal-content');
-              if (!content) return;
-              content.classList.remove('kanban-rubber-in');
-              void content.offsetWidth;
-              content.classList.add('kanban-rubber-in');
-          });
-          document.addEventListener('hidden.bs.modal', (e) => {
-              const content = e.target && e.target.querySelector('.modal-content');
-              if (content) content.classList.remove('kanban-rubber-in');
           });
 
           document.addEventListener('DOMContentLoaded', () => {

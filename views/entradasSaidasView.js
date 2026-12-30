@@ -578,15 +578,153 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       .erp-modal .modal-header { border-bottom: 1px solid rgba(255,255,255,0.08); background-color: #1b1b1b !important; }
       .erp-modal .modal-footer { border-top: 1px solid rgba(255,255,255,0.08); background-color: #1b1b1b !important; }
 
-      .signature-pad {
-        border: 2px dashed rgba(255,255,255,0.22);
+      .sig-pad-wrap {
+        position: relative;
+        border: 1.5px dashed rgba(255,255,255,0.22);
         border-radius: 6px;
-        background-color: #e6e6e6;
+        background-color: #efefef;
+        overflow: hidden;
+      }
+      .signature-pad {
+        background-color: transparent;
         cursor: crosshair;
         width: 100%;
         height: 170px;
         touch-action: none;
         display: block;
+        position: relative;
+        z-index: 2;
+      }
+      .sig-guide-line {
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        bottom: 34px;
+        border-bottom: 1px dashed rgba(25, 25, 25, 0.22);
+        pointer-events: none;
+        z-index: 1;
+      }
+      .sig-guide-label {
+        position: absolute;
+        left: 18px;
+        bottom: 12px;
+        font-size: 0.64rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: rgba(25, 25, 25, 0.36);
+        pointer-events: none;
+        user-select: none;
+        z-index: 1;
+      }
+      .sig-smooth-toggle {
+        font-size: 0.7rem;
+        color: rgba(255,255,255,0.72);
+        background: rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 4px;
+        padding: 2px 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+      }
+      .sig-smooth-toggle.is-active {
+        color: var(--accent);
+        background: rgba(8, 192, 104, 0.12);
+        border-color: rgba(8, 192, 104, 0.45);
+      }
+
+      /* Overlay de Assinatura em Tela Expandida */
+      .sig-expand-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 2040;
+        background-color: rgba(10, 10, 10, 0.86);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+      }
+      .sig-expand-overlay.d-none {
+        display: none !important;
+      }
+      .sig-expand-panel {
+        width: min(1040px, 96vw);
+        height: min(620px, 88vh);
+        background-color: #1f1f1f;
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 10px;
+        box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .sig-expand-header {
+        padding: 12px 16px;
+        background-color: #171717;
+        border-bottom: 1px solid rgba(255,255,255,0.08);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .sig-expand-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 14px;
+        background-color: #242424;
+        display: flex;
+        flex-direction: column;
+      }
+      .sig-expand-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        position: relative;
+        border: 1.5px dashed rgba(255,255,255,0.22);
+        border-radius: 8px;
+        background-color: #f2f2f2;
+        overflow: hidden;
+      }
+      .sig-expand-canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: crosshair;
+        touch-action: none;
+        position: relative;
+        z-index: 2;
+      }
+      .sig-expand-wrap .sig-guide-line {
+        left: 32px;
+        right: 32px;
+        bottom: 24%;
+      }
+      .sig-expand-wrap .sig-guide-label {
+        left: 32px;
+        bottom: calc(24% - 20px);
+        font-size: 0.7rem;
+      }
+      .sig-expand-footer {
+        padding: 12px 16px;
+        background-color: #171717;
+        border-top: 1px solid rgba(255,255,255,0.08);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 767.98px) {
+        .sig-expand-overlay { padding: 0; }
+        .sig-expand-panel {
+          width: 100vw;
+          height: 100dvh;
+          border-radius: 0;
+          border: none;
+        }
       }
 
       .pagination .page-link { background-color: #1f1f1f; border-color: rgba(255,255,255,0.1); color: rgba(255,255,255,0.65); }
@@ -1056,13 +1194,28 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
                 <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Opcional..."></textarea>
               </div>
               <div class="col-12 mt-2 pt-3 border-top border-custom">
-                <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                   <label class="form-label text-white fw-bold mb-0" style="font-size:0.75rem;">Assinatura na Tela</label>
-                  <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" style="font-size: 0.74rem;" onclick="limparAssinatura('canvasEntrada')">
-                    <i class="ph ph-eraser me-1"></i> Limpar
-                  </button>
+                  <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="sig-smooth-toggle is-active" onclick="alternarSuavizacaoTraco()" title="Aprimorar traço para ficar semelhante à caneta">
+                      <i class="ph-fill ph-sparkle"></i> <span>Caneta</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white py-0 px-2" style="font-size: 0.72rem;" onclick="abrirAssinaturaExpandida('canvasEntrada')" title="Expandir área de assinatura">
+                      <i class="ph-bold ph-arrows-out me-1"></i> Expandir
+                    </button>
+                    <button type="button" class="btn btn-sm btn-link text-white-50 text-decoration-none p-0" style="font-size: 0.76rem;" onclick="desfazerTracoAssinatura('canvasEntrada')" title="Desfazer último traço">
+                      <i class="ph-bold ph-arrow-u-up-left"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" style="font-size: 0.74rem;" onclick="limparAssinatura('canvasEntrada')" title="Limpar assinatura">
+                      <i class="ph ph-eraser me-1"></i> Limpar
+                    </button>
+                  </div>
                 </div>
-                <canvas id="canvasEntrada" class="signature-pad"></canvas>
+                <div class="sig-pad-wrap">
+                  <div class="sig-guide-line"></div>
+                  <span class="sig-guide-label">Assine aqui</span>
+                  <canvas id="canvasEntrada" class="signature-pad"></canvas>
+                </div>
               </div>
             </div>
           </div>
@@ -1109,13 +1262,28 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
                 <textarea name="observacao" class="form-control form-control-sm" rows="2" placeholder="Opcional..."></textarea>
               </div>
               <div class="col-12 mt-2 pt-3 border-top border-custom">
-                <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                   <label class="form-label text-white fw-bold mb-0" style="font-size:0.75rem;">Assinatura na Tela</label>
-                  <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" style="font-size: 0.74rem;" onclick="limparAssinatura('canvasSaida')">
-                    <i class="ph ph-eraser me-1"></i> Limpar
-                  </button>
+                  <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="sig-smooth-toggle is-active" onclick="alternarSuavizacaoTraco()" title="Aprimorar traço para ficar semelhante à caneta">
+                      <i class="ph-fill ph-sparkle"></i> <span>Caneta</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white py-0 px-2" style="font-size: 0.72rem;" onclick="abrirAssinaturaExpandida('canvasSaida')" title="Expandir área de assinatura">
+                      <i class="ph-bold ph-arrows-out me-1"></i> Expandir
+                    </button>
+                    <button type="button" class="btn btn-sm btn-link text-white-50 text-decoration-none p-0" style="font-size: 0.76rem;" onclick="desfazerTracoAssinatura('canvasSaida')" title="Desfazer último traço">
+                      <i class="ph-bold ph-arrow-u-up-left"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none p-0 fw-medium" style="font-size: 0.74rem;" onclick="limparAssinatura('canvasSaida')" title="Limpar assinatura">
+                      <i class="ph ph-eraser me-1"></i> Limpar
+                    </button>
+                  </div>
                 </div>
-                <canvas id="canvasSaida" class="signature-pad"></canvas>
+                <div class="sig-pad-wrap">
+                  <div class="sig-guide-line"></div>
+                  <span class="sig-guide-label">Assine aqui</span>
+                  <canvas id="canvasSaida" class="signature-pad"></canvas>
+                </div>
               </div>
             </div>
           </div>
@@ -1128,6 +1296,54 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
     </div>
 
     ${modalImprimirComprovanteHtml}
+
+    <!-- OVERLAY DE ASSINATURA EM TELA EXPANDIDA -->
+    <div id="overlayAssinaturaExpandida" class="sig-expand-overlay d-none" role="dialog" aria-modal="true" aria-label="Assinatura em Tela Expandida">
+      <div class="sig-expand-panel">
+        <div class="sig-expand-header">
+          <div class="d-flex align-items-center gap-2">
+            <i class="ph-fill ph-pen-nib text-accent fs-5"></i>
+            <div>
+              <h6 class="mb-0 fw-bold text-white" id="tituloAssinaturaExpandida" style="font-size: 0.9rem;">Assinatura em Tela Cheia</h6>
+              <span class="text-muted" style="font-size: 0.7rem;">Assine sobre a linha guia com mouse, dedo ou caneta</span>
+            </div>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="sig-smooth-toggle is-active" onclick="alternarSuavizacaoTraco()" title="Aprimorar traço para ficar semelhante à caneta">
+              <i class="ph-fill ph-sparkle"></i> <span>Traço Caneta: Ativo</span>
+            </button>
+            <button type="button" class="btn-close btn-close-white" onclick="fecharAssinaturaExpandida(false)" aria-label="Fechar"></button>
+          </div>
+        </div>
+
+        <div class="sig-expand-body">
+          <div class="sig-expand-wrap">
+            <div class="sig-guide-line"></div>
+            <span class="sig-guide-label">Assine sobre a linha</span>
+            <canvas id="canvasExpandido" class="sig-expand-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="sig-expand-footer">
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white px-3" onclick="desfazerTracoAssinatura('canvasExpandido')">
+              <i class="ph-bold ph-arrow-u-up-left me-1"></i> Desfazer
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger px-3" onclick="limparAssinatura('canvasExpandido')">
+              <i class="ph ph-eraser me-1"></i> Limpar
+            </button>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary border-custom text-white px-3" onclick="fecharAssinaturaExpandida(false)">
+              Cancelar
+            </button>
+            <button type="button" class="btn btn-sm btn-primary text-dark fw-bold px-4" onclick="fecharAssinaturaExpandida(true)">
+              <i class="ph-bold ph-check me-1"></i> Concluir Assinatura
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- TOASTS -->
     <div class="toast-container position-fixed bottom-0 end-0 p-4" style="z-index: 2050;">
@@ -1920,102 +2136,505 @@ function entradasSaidasView(usuario, movimentacoes = [], paginacao = {}, filtros
       }
 
       // =======================================================================
-      // CANVAS DE ASSINATURA DIGITAL
+      // CANVAS DE ASSINATURA DIGITAL (STROKE SMOOTHING + TELA EXPANDIDA)
       // =======================================================================
+      let strokeSmoothingAtivo = true;
+      let canvasOrigemExpandido = null;
+
       const canvases = {
-        canvasEntrada: { ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaEntradaHidden', bound: false },
-        canvasSaida: { ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaSaidaHidden', bound: false }
+        canvasEntrada: {
+          ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaEntradaHidden',
+          bound: false, strokes: [], currentStroke: null, logicalW: 0, logicalH: 0,
+          pointerId: null, lastVelocity: 0
+        },
+        canvasSaida: {
+          ctx: null, isDrawing: false, empty: true, hiddenId: 'assinaturaSaidaHidden',
+          bound: false, strokes: [], currentStroke: null, logicalW: 0, logicalH: 0,
+          pointerId: null, lastVelocity: 0
+        },
+        canvasExpandido: {
+          ctx: null, isDrawing: false, empty: true, hiddenId: null,
+          bound: false, strokes: [], currentStroke: null, logicalW: 0, logicalH: 0,
+          pointerId: null, lastVelocity: 0
+        }
       };
 
-      function initCanvas(canvasId) {
-        const canvas = document.getElementById(canvasId);
-        if (!canvas) return;
+      function atualizarBotoesSuavizacao() {
+        document.querySelectorAll('.sig-smooth-toggle').forEach(btn => {
+          btn.classList.toggle('is-active', strokeSmoothingAtivo);
+          const span = btn.querySelector('span');
+          if (!span) return;
+          if (btn.closest('#overlayAssinaturaExpandida')) {
+            span.textContent = strokeSmoothingAtivo ? 'Traço Caneta: Ativo' : 'Traço Caneta: Off';
+          } else {
+            span.textContent = strokeSmoothingAtivo ? 'Caneta' : 'Padrão';
+          }
+        });
+      }
 
-        const rect = canvas.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = rect.width * dpr;
-        canvas.height = rect.height * dpr;
+      function alternarSuavizacaoTraco() {
+        strokeSmoothingAtivo = !strokeSmoothingAtivo;
+        atualizarBotoesSuavizacao();
+        ['canvasEntrada', 'canvasSaida', 'canvasExpandido'].forEach(id => {
+          const st = canvases[id];
+          if (st && st.ctx && st.strokes.length > 0) {
+            redesenharCanvasAssinatura(id);
+            exportarCanvasAssinatura(id);
+          }
+        });
+      }
 
-        const ctx = canvas.getContext('2d');
-        ctx.scale(dpr, dpr);
-        ctx.strokeStyle = '#1f1f1f';
-        ctx.lineWidth = 1.6;
+      function obterLimitesEspessura(canvasId) {
+        if (canvasId === 'canvasExpandido') {
+          return { minW: 1.15, maxW: 3.1, baseW: 2.1 };
+        }
+        return { minW: 0.95, maxW: 2.5, baseW: 1.65 };
+      }
+
+      function calcularEspessuraCaneta(canvasId, velocidade, pressao) {
+        const cfg = obterLimitesEspessura(canvasId);
+        if (!strokeSmoothingAtivo) return cfg.baseW;
+
+        const velNorm = Math.min(1, Math.max(0, (velocidade - 0.12) / 2.1));
+        let largura = cfg.maxW - velNorm * (cfg.maxW - cfg.minW);
+
+        if (typeof pressao === 'number' && pressao > 0 && pressao !== 0.5) {
+          const fatorPressao = 0.65 + Math.min(1, pressao) * 0.7;
+          largura = largura * 0.55 + (cfg.baseW * fatorPressao) * 0.45;
+        }
+        return Math.max(cfg.minW, Math.min(cfg.maxW, largura));
+      }
+
+      // Refina um traço após soltar o ponteiro (média ponderada + Chaikin suave preservando pontas)
+      function suavizarPontosTraco(pontos) {
+        if (!Array.isArray(pontos) || pontos.length < 3) return pontos;
+
+        // 1. Média ponderada leve (0.2 / 0.6 / 0.2) para eliminar micro-tremores
+        const media = [pontos[0]];
+        for (let i = 1; i < pontos.length - 1; i++) {
+          const ant = pontos[i - 1];
+          const cur = pontos[i];
+          const prox = pontos[i + 1];
+          media.push({
+            x: ant.x * 0.2 + cur.x * 0.6 + prox.x * 0.2,
+            y: ant.y * 0.2 + cur.y * 0.6 + prox.y * 0.2,
+            w: ant.w * 0.25 + cur.w * 0.5 + prox.w * 0.25
+          });
+        }
+        media.push(pontos[pontos.length - 1]);
+
+        // 2. Uma passagem Chaikin (0.25 / 0.75) ancorando início e fim
+        const refinado = [media[0]];
+        for (let i = 0; i < media.length - 1; i++) {
+          const p0 = media[i];
+          const p1 = media[i + 1];
+          if (i > 0) {
+            refinado.push({
+              x: p0.x * 0.75 + p1.x * 0.25,
+              y: p0.y * 0.75 + p1.y * 0.25,
+              w: p0.w * 0.75 + p1.w * 0.25
+            });
+          }
+          if (i < media.length - 2) {
+            refinado.push({
+              x: p0.x * 0.25 + p1.x * 0.75,
+              y: p0.y * 0.25 + p1.y * 0.75,
+              w: p0.w * 0.25 + p1.w * 0.75
+            });
+          }
+        }
+        refinado.push(media[media.length - 1]);
+
+        // 3. Afinamento sutil na saída da caneta (últimos pontos)
+        const n = refinado.length;
+        if (n >= 4) {
+          refinado[n - 1] = { ...refinado[n - 1], w: Math.max(0.8, refinado[n - 1].w * 0.72) };
+          refinado[n - 2] = { ...refinado[n - 2], w: Math.max(0.9, refinado[n - 2].w * 0.86) };
+        }
+        return refinado;
+      }
+
+      // Desenha um segmento quadrático com variação gradual de espessura
+      function desenharSegmentoSuave(ctx, p0, ctrl, p2, wStart, wEnd) {
+        const dist = Math.hypot(p2.x - p0.x, p2.y - p0.y);
+        const passos = Math.max(1, Math.min(8, Math.ceil(dist / 3)));
+
+        let prevX = p0.x;
+        let prevY = p0.y;
+        for (let s = 1; s <= passos; s++) {
+          const t = s / passos;
+          const inv = 1 - t;
+          const x = inv * inv * p0.x + 2 * inv * t * ctrl.x + t * t * p2.x;
+          const y = inv * inv * p0.y + 2 * inv * t * ctrl.y + t * t * p2.y;
+          const w = wStart + (wEnd - wStart) * t;
+
+          ctx.beginPath();
+          ctx.lineWidth = w;
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+
+          prevX = x;
+          prevY = y;
+        }
+      }
+
+      function desenharTracoCompleto(ctx, traco, usarSuavizacao) {
+        if (!traco || !traco.length) return;
+        ctx.strokeStyle = '#141414';
+        ctx.fillStyle = '#141414';
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
+        const pts = usarSuavizacao ? suavizarPontosTraco(traco) : traco;
+
+        if (pts.length === 1) {
+          ctx.beginPath();
+          ctx.arc(pts[0].x, pts[0].y, Math.max(1, (pts[0].w || 1.6) * 0.55), 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+
+        if (pts.length === 2) {
+          ctx.beginPath();
+          ctx.lineWidth = (pts[0].w + pts[1].w) * 0.5;
+          ctx.moveTo(pts[0].x, pts[0].y);
+          ctx.lineTo(pts[1].x, pts[1].y);
+          ctx.stroke();
+          return;
+        }
+
+        let p0 = pts[0];
+        let mid1 = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        ctx.beginPath();
+        ctx.lineWidth = pts[0].w;
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(mid1.x, mid1.y);
+        ctx.stroke();
+
+        for (let i = 1; i < pts.length - 1; i++) {
+          const ctrl = pts[i];
+          const prox = pts[i + 1];
+          const mid2 = { x: (ctrl.x + prox.x) / 2, y: (ctrl.y + prox.y) / 2 };
+          desenharSegmentoSuave(ctx, mid1, ctrl, mid2, pts[i - 1].w, ctrl.w);
+          mid1 = mid2;
+        }
+
+        const ultimo = pts[pts.length - 1];
+        ctx.beginPath();
+        ctx.lineWidth = ultimo.w;
+        ctx.moveTo(mid1.x, mid1.y);
+        ctx.lineTo(ultimo.x, ultimo.y);
+        ctx.stroke();
+      }
+
+      function redesenharCanvasAssinatura(canvasId) {
+        const canvas = document.getElementById(canvasId);
         const state = canvases[canvasId];
+        if (!canvas || !state || !state.ctx) return;
+
+        state.ctx.clearRect(0, 0, state.logicalW, state.logicalH);
+        state.strokes.forEach(traco => desenharTracoCompleto(state.ctx, traco, strokeSmoothingAtivo));
+        if (state.currentStroke && state.currentStroke.length > 0) {
+          desenharTracoCompleto(state.ctx, state.currentStroke, false);
+        }
+      }
+
+      function exportarCanvasAssinatura(canvasId) {
+        const canvas = document.getElementById(canvasId);
+        const state = canvases[canvasId];
+        if (!canvas || !state) return;
+
+        state.empty = state.strokes.length === 0;
+        if (state.hiddenId) {
+          const hidden = document.getElementById(state.hiddenId);
+          if (hidden) hidden.value = state.empty ? '' : canvas.toDataURL('image/png');
+        }
+      }
+
+      function mapearTracosEntreTamanhos(strokes, fromW, fromH, toW, toH, fromId, toId) {
+        if (!strokes || strokes.length === 0 || !fromW || !fromH || !toW || !toH) return [];
+        const scale = Math.min(toW / fromW, toH / fromH);
+        const offsetX = (toW - fromW * scale) / 2;
+        const offsetY = (toH - fromH * scale) / 2;
+        const cfgFrom = obterLimitesEspessura(fromId);
+        const cfgTo = obterLimitesEspessura(toId);
+        const ratioW = cfgTo.baseW / cfgFrom.baseW;
+
+        return strokes.map(traco =>
+          traco.map(pt => ({
+            x: pt.x * scale + offsetX,
+            y: pt.y * scale + offsetY,
+            w: Math.max(cfgTo.minW, Math.min(cfgTo.maxW, (pt.w || cfgFrom.baseW) * ratioW))
+          }))
+        );
+      }
+
+      function initCanvas(canvasId, preservarTracos = false) {
+        const canvas = document.getElementById(canvasId);
+        const state = canvases[canvasId];
+        if (!canvas || !state) return;
+
+        const prevW = state.logicalW;
+        const prevH = state.logicalH;
+        const tracosAntigos = preservarTracos ? state.strokes : [];
+
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const dpr = Math.max(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.strokeStyle = '#141414';
+        ctx.fillStyle = '#141414';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
         state.ctx = ctx;
-        state.empty = true;
-        document.getElementById(state.hiddenId).value = '';
+        state.logicalW = rect.width;
+        state.logicalH = rect.height;
+        state.isDrawing = false;
+        state.currentStroke = null;
+        state.pointerId = null;
+
+        if (preservarTracos && tracosAntigos.length > 0 && prevW > 0 && prevH > 0) {
+          state.strokes = mapearTracosEntreTamanhos(tracosAntigos, prevW, prevH, rect.width, rect.height, canvasId, canvasId);
+          redesenharCanvasAssinatura(canvasId);
+          exportarCanvasAssinatura(canvasId);
+        } else {
+          state.strokes = [];
+          state.empty = true;
+          if (state.hiddenId) {
+            const hidden = document.getElementById(state.hiddenId);
+            if (hidden) hidden.value = '';
+          }
+        }
 
         if (!state.bound) {
           state.bound = true;
-          canvas.addEventListener('mousedown', (e) => startDrawing(e, canvasId));
-          canvas.addEventListener('mousemove', (e) => draw(e, canvasId));
-          canvas.addEventListener('mouseup', () => stopDrawing(canvasId));
-          canvas.addEventListener('mouseout', () => stopDrawing(canvasId));
-
-          canvas.addEventListener('touchstart', (e) => startDrawing(e, canvasId), { passive: false });
-          canvas.addEventListener('touchmove', (e) => draw(e, canvasId), { passive: false });
-          canvas.addEventListener('touchend', () => stopDrawing(canvasId));
+          canvas.addEventListener('pointerdown', (e) => startDrawing(e, canvasId));
+          canvas.addEventListener('pointermove', (e) => draw(e, canvasId));
+          canvas.addEventListener('pointerup', (e) => stopDrawing(e, canvasId));
+          canvas.addEventListener('pointercancel', (e) => stopDrawing(e, canvasId));
         }
       }
 
-      function getPos(e, canvas) {
-        const rect = canvas.getBoundingClientRect();
-        let clientX = e.clientX;
-        let clientY = e.clientY;
-        if (e.touches && e.touches.length > 0) {
-          clientX = e.touches[0].clientX;
-          clientY = e.touches[0].clientY;
-        }
-        return { x: clientX - rect.left, y: clientY - rect.top };
+      function obterPontoEvento(e, rect) {
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          t: e.timeStamp || performance.now(),
+          p: typeof e.pressure === 'number' ? e.pressure : 0.5
+        };
       }
 
       function startDrawing(e, canvasId) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
+
         const canvas = document.getElementById(canvasId);
         const state = canvases[canvasId];
-        state.isDrawing = true;
-        state.empty = false;
+        if (!canvas || !state || !state.ctx) return;
 
-        const pos = getPos(e, canvas);
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+
+        const rect = canvas.getBoundingClientRect();
+        const pt = obterPontoEvento(e, rect);
+        const wInicial = calcularEspessuraCaneta(canvasId, 0.25, pt.p);
+
+        state.isDrawing = true;
+        state.pointerId = e.pointerId;
+        state.empty = false;
+        state.lastVelocity = 0.25;
+        state.currentStroke = [{ x: pt.x, y: pt.y, w: wInicial, t: pt.t }];
+
         state.ctx.beginPath();
-        state.ctx.moveTo(pos.x, pos.y);
+        state.ctx.fillStyle = '#141414';
+        state.ctx.arc(pt.x, pt.y, wInicial * 0.5, 0, Math.PI * 2);
+        state.ctx.fill();
       }
 
       function draw(e, canvasId) {
         const state = canvases[canvasId];
-        if (!state.isDrawing) return;
+        if (!state || !state.isDrawing || state.pointerId !== e.pointerId) return;
         e.preventDefault();
 
         const canvas = document.getElementById(canvasId);
-        const pos = getPos(e, canvas);
-        state.ctx.lineTo(pos.x, pos.y);
-        state.ctx.stroke();
+        const rect = canvas.getBoundingClientRect();
+        const eventos = (typeof e.getCoalescedEvents === 'function' && e.getCoalescedEvents().length > 0)
+          ? e.getCoalescedEvents()
+          : [e];
+
+        const traco = state.currentStroke;
+
+        eventos.forEach(ev => {
+          const bruto = obterPontoEvento(ev, rect);
+          const ant = traco[traco.length - 1];
+          const dist = Math.hypot(bruto.x - ant.x, bruto.y - ant.y);
+          if (dist < 1.6) return;
+
+          // Estabilização em tempo real do ponteiro quando o traço caneta está ativo
+          const fator = strokeSmoothingAtivo ? 0.68 : 1;
+          const x = ant.x + (bruto.x - ant.x) * fator;
+          const y = ant.y + (bruto.y - ant.y) * fator;
+          const dt = Math.max(1, bruto.t - (ant.t || bruto.t - 16));
+          const vel = dist / dt;
+          state.lastVelocity = state.lastVelocity * 0.72 + vel * 0.28;
+
+          const w = calcularEspessuraCaneta(canvasId, state.lastVelocity, bruto.p);
+          const novoPt = { x, y, w, t: bruto.t };
+          traco.push(novoPt);
+
+          const len = traco.length;
+          if (len === 2) {
+            state.ctx.beginPath();
+            state.ctx.lineWidth = (ant.w + w) * 0.5;
+            state.ctx.moveTo(ant.x, ant.y);
+            state.ctx.lineTo(x, y);
+            state.ctx.stroke();
+          } else if (len >= 3) {
+            const pA = traco[len - 3];
+            const pB = traco[len - 2];
+            const pC = traco[len - 1];
+            const m1 = { x: (pA.x + pB.x) / 2, y: (pA.y + pB.y) / 2 };
+            const m2 = { x: (pB.x + pC.x) / 2, y: (pB.y + pC.y) / 2 };
+            desenharSegmentoSuave(state.ctx, m1, pB, m2, pA.w, pB.w);
+          }
+        });
       }
 
-      function stopDrawing(canvasId) {
+      function stopDrawing(e, canvasId) {
         const state = canvases[canvasId];
-        if (state.isDrawing) {
-          state.isDrawing = false;
-          const canvas = document.getElementById(canvasId);
-          document.getElementById(state.hiddenId).value = canvas.toDataURL('image/png');
+        if (!state || !state.isDrawing) return;
+        if (e && state.pointerId !== null && e.pointerId !== state.pointerId) return;
+
+        state.isDrawing = false;
+        state.pointerId = null;
+
+        if (state.currentStroke && state.currentStroke.length > 0) {
+          const tracoLimpo = state.currentStroke.map(p => ({ x: p.x, y: p.y, w: p.w }));
+          state.strokes.push(tracoLimpo);
+          state.currentStroke = null;
+          redesenharCanvasAssinatura(canvasId);
+          exportarCanvasAssinatura(canvasId);
         }
+      }
+
+      function desfazerTracoAssinatura(canvasId) {
+        const state = canvases[canvasId];
+        if (!state || state.strokes.length === 0) return;
+        state.strokes.pop();
+        redesenharCanvasAssinatura(canvasId);
+        exportarCanvasAssinatura(canvasId);
       }
 
       function limparAssinatura(canvasId) {
-        const canvas = document.getElementById(canvasId);
         const state = canvases[canvasId];
-        if (state.ctx && canvas) {
-          state.ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (!state) return;
+        state.strokes = [];
+        state.currentStroke = null;
+        if (state.ctx) {
+          state.ctx.clearRect(0, 0, state.logicalW, state.logicalH);
         }
         state.empty = true;
-        document.getElementById(state.hiddenId).value = '';
+        if (state.hiddenId) {
+          const hidden = document.getElementById(state.hiddenId);
+          if (hidden) hidden.value = '';
+        }
       }
 
-      document.getElementById('novaEntradaModal').addEventListener('shown.bs.modal', function () { initCanvas('canvasEntrada'); });
-      document.getElementById('novaSaidaModal').addEventListener('shown.bs.modal', function () { initCanvas('canvasSaida'); });
+      function abrirAssinaturaExpandida(origemCanvasId) {
+        const overlay = document.getElementById('overlayAssinaturaExpandida');
+        if (!overlay) return;
+
+        canvasOrigemExpandido = origemCanvasId;
+        const titulo = document.getElementById('tituloAssinaturaExpandida');
+        if (titulo) {
+          titulo.textContent = origemCanvasId === 'canvasEntrada'
+            ? 'Assinatura de Entrada · Tela Cheia'
+            : 'Assinatura de Retirada · Tela Cheia';
+        }
+
+        overlay.classList.remove('d-none');
+        atualizarBotoesSuavizacao();
+
+        requestAnimationFrame(() => {
+          initCanvas('canvasExpandido', false);
+          const origem = canvases[origemCanvasId];
+          const exp = canvases.canvasExpandido;
+          if (origem && origem.strokes.length > 0) {
+            exp.strokes = mapearTracosEntreTamanhos(
+              origem.strokes,
+              origem.logicalW,
+              origem.logicalH,
+              exp.logicalW,
+              exp.logicalH,
+              origemCanvasId,
+              'canvasExpandido'
+            );
+            exp.empty = false;
+            redesenharCanvasAssinatura('canvasExpandido');
+          }
+        });
+      }
+
+      function fecharAssinaturaExpandida(aplicar) {
+        const overlay = document.getElementById('overlayAssinaturaExpandida');
+        if (!overlay) return;
+
+        if (aplicar && canvasOrigemExpandido) {
+          const origem = canvases[canvasOrigemExpandido];
+          const exp = canvases.canvasExpandido;
+          if (origem && exp) {
+            if (exp.strokes.length > 0) {
+              origem.strokes = mapearTracosEntreTamanhos(
+                exp.strokes,
+                exp.logicalW,
+                exp.logicalH,
+                origem.logicalW,
+                origem.logicalH,
+                'canvasExpandido',
+                canvasOrigemExpandido
+              );
+              redesenharCanvasAssinatura(canvasOrigemExpandido);
+              exportarCanvasAssinatura(canvasOrigemExpandido);
+            } else {
+              limparAssinatura(canvasOrigemExpandido);
+            }
+          }
+        }
+
+        overlay.classList.add('d-none');
+        canvasOrigemExpandido = null;
+      }
+
+      window.addEventListener('resize', () => {
+        const overlay = document.getElementById('overlayAssinaturaExpandida');
+        if (overlay && !overlay.classList.contains('d-none')) {
+          initCanvas('canvasExpandido', true);
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        const overlay = document.getElementById('overlayAssinaturaExpandida');
+        if (e.key === 'Escape' && overlay && !overlay.classList.contains('d-none')) {
+          e.preventDefault();
+          e.stopPropagation();
+          fecharAssinaturaExpandida(false);
+        }
+      }, true);
+
+      document.getElementById('novaEntradaModal').addEventListener('shown.bs.modal', function () {
+        atualizarBotoesSuavizacao();
+        initCanvas('canvasEntrada', false);
+      });
+      document.getElementById('novaSaidaModal').addEventListener('shown.bs.modal', function () {
+        atualizarBotoesSuavizacao();
+        initCanvas('canvasSaida', false);
+      });
 
       function maskMoeda(i) {
         let v = i.value.replace(/\\D/g, '');

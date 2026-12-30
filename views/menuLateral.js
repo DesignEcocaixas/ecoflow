@@ -399,7 +399,12 @@ function menuLateral(usuario, rotaAtiva = "") {
       ::-webkit-scrollbar-track { background: transparent; }
       ::-webkit-scrollbar-thumb { background: rgba(8, 192, 104, 0.3); border-radius: 10px; }
       ::-webkit-scrollbar-thumb:hover { background: rgba(8, 192, 104, 0.7); }
-      html, body, .content { scrollbar-width: thin; scrollbar-color: rgba(8, 192, 104, 0.3) transparent; }
+      html, body, .content, .sidebar-scroll-area, .modal-body, .offcanvas-body, .table-responsive, .kanban-cards-container, #listaNotificacoes {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(8, 192, 104, 0.3) transparent;
+        scroll-behavior: smooth;
+        -webkit-overflow-scrolling: touch;
+      }
 
       .sidebar {
         width: 250px !important;

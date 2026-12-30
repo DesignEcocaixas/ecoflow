@@ -390,71 +390,89 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
           .modal-header-dark { background-color: #151515; border-bottom: 1px solid rgba(255,255,255,0.05); transition: background-color 0.3s ease, border-color 0.3s ease; }
           .modal-footer-dark { background-color: #151515; border-top: 1px solid rgba(255,255,255,0.05); transition: background-color 0.3s ease, border-color 0.3s ease; }
 
-          /* Animação ao abrir menus suspensos (compatível com Popper/fixed) */
-          @keyframes kanbanDropdownIn {
-              from {
+          /* Animação Scale X + Scale Y Reveal nos menus suspensos */
+          @keyframes kanbanDropdownScaleXY {
+              0% {
                   opacity: 0;
-                  scale: 0.95;
-                  translate: 0 -6px;
+                  transform: scaleX(0.25) scaleY(0.06);
               }
-              to {
+              45% {
                   opacity: 1;
-                  scale: 1;
-                  translate: 0 0;
+                  transform: scaleX(1.03) scaleY(0.24);
               }
-          }
-          @keyframes kanbanDropdownInTop {
-              from {
-                  opacity: 0;
-                  scale: 0.95;
-                  translate: 0 6px;
-              }
-              to {
+              100% {
                   opacity: 1;
-                  scale: 1;
-                  translate: 0 0;
+                  transform: scaleX(1) scaleY(1);
               }
           }
-          .dropdown-menu.show {
-              transform-origin: top center;
-              animation: kanbanDropdownIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+          .content .dropdown-menu.show,
+          #modalCardDetalhes .dropdown-menu.show,
+          #searchResultsKanban:not(.d-none) {
+              transform-origin: top left;
+              will-change: transform, opacity;
+              animation: kanbanDropdownScaleXY 0.32s cubic-bezier(0.22, 1, 0.36, 1) both !important;
           }
-          .dropdown-menu.show[data-popper-placement^="top"] {
-              transform-origin: bottom center;
-              animation: kanbanDropdownInTop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+          .content .dropdown-menu.show[data-popper-placement="bottom-end"],
+          .content .dropdown-menu.show.dropdown-menu-end,
+          #modalCardDetalhes .dropdown-menu.show[data-popper-placement="bottom-end"],
+          #modalCardDetalhes .dropdown-menu.show.dropdown-menu-end {
+              transform-origin: top right;
+          }
+          .content .dropdown-menu.show[data-popper-placement^="top"],
+          #modalCardDetalhes .dropdown-menu.show[data-popper-placement^="top"] {
+              transform-origin: bottom left;
+          }
+          .content .dropdown-menu.show[data-popper-placement="top-end"],
+          #modalCardDetalhes .dropdown-menu.show[data-popper-placement="top-end"] {
+              transform-origin: bottom right;
+          }
+          .content .dropdown-menu.show[data-popper-placement^="right"],
+          #modalCardDetalhes .dropdown-menu.show[data-popper-placement^="right"] {
+              transform-origin: left top;
+          }
+          .content .dropdown-menu.show[data-popper-placement^="left"],
+          #modalCardDetalhes .dropdown-menu.show[data-popper-placement^="left"] {
+              transform-origin: right top;
           }
           #searchResultsKanban:not(.d-none) {
-              animation: kanbanDropdownIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+              transform-origin: top center;
           }
 
-          /* Animação de abertura dos cards e modais (leve, sem desfoque) */
+          /* Animação Rubber Band suave estilo Apple nos modais (sem desfoque) */
+          @keyframes kanbanModalRubberBand {
+              0% {
+                  opacity: 0;
+                  transform: translate3d(0, 8px, 0) scale3d(0.95, 0.95, 1);
+              }
+              48% {
+                  opacity: 1;
+                  transform: translate3d(0, 0, 0) scale3d(1.016, 0.992, 1);
+              }
+              74% {
+                  transform: translate3d(0, 0, 0) scale3d(0.996, 1.004, 1);
+              }
+              100% {
+                  opacity: 1;
+                  transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+              }
+          }
+          .modal.fade {
+              transition: opacity 0.16s ease-out !important;
+          }
           .modal.fade .modal-dialog {
-              opacity: 0;
-              transform: translate3d(0, 18px, 0) scale(0.95);
-              transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease !important;
+              transform: none !important;
+              transition: none !important;
           }
-          #modalCardDetalhes.fade .modal-dialog {
-              transform: translate3d(0, 22px, 0) scale(0.93);
-              transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease !important;
+          .modal.show .modal-content.kanban-rubber-in {
+              will-change: transform, opacity;
+              animation: kanbanModalRubberBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
           }
-          .modal.show .modal-dialog,
-          #modalCardDetalhes.show .modal-dialog {
-              opacity: 1;
-              transform: none;
+          .kanban-card.kanban-card-rubber-in {
+              will-change: transform, opacity;
+              animation: kanbanModalRubberBand 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
           }
           .modal-backdrop.fade {
-              transition: opacity 0.2s linear;
-          }
-
-          @media (prefers-reduced-motion: reduce) {
-              .dropdown-menu.show,
-              #searchResultsKanban:not(.d-none),
-              .modal.fade .modal-dialog,
-              #modalCardDetalhes.fade .modal-dialog,
-              .modal-backdrop.fade {
-                  animation: none !important;
-                  transition: none !important;
-              }
+              transition: opacity 0.2s linear !important;
           }
 
           /* KANBAN BOARD & SNAPPING */
@@ -2456,6 +2474,39 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
                   console.log('Áudio não suportado ou bloqueado', e);
               }
           };
+
+          // Faz o Popper posicionar os dropdowns do Kanban com top/left (ignorando o menu lateral)
+          document.addEventListener('show.bs.dropdown', (e) => {
+              const toggle = e.relatedTarget || e.target;
+              if (toggle && toggle.closest('.sidebar, #sidebarMenu')) return;
+              const inst = toggle && window.bootstrap && bootstrap.Dropdown.getInstance(toggle);
+              if (!inst || !inst._config || inst._config._scaleXYReady) return;
+
+              const origConfig = inst._config.popperConfig;
+              inst._config.popperConfig = (defaultConfig) => {
+                  const resolved = typeof origConfig === 'function'
+                      ? origConfig(defaultConfig)
+                      : (origConfig && typeof origConfig === 'object' ? { ...defaultConfig, ...origConfig } : { ...defaultConfig });
+                  const mods = Array.isArray(resolved.modifiers) ? [...resolved.modifiers] : [...(defaultConfig.modifiers || [])];
+                  mods.push({ name: 'computeStyles', options: { gpuAcceleration: false } });
+                  return { ...resolved, modifiers: mods };
+              };
+              inst._config._scaleXYReady = true;
+          });
+
+          // Reproduz o Rubber Band apenas nos modais do Kanban (ignorando modais do menu lateral)
+          document.addEventListener('show.bs.modal', (e) => {
+              if (!e.target || e.target.id === 'modalFotoPerfil' || e.target.id === 'modalMeuPerfil') return;
+              const content = e.target.querySelector('.modal-content');
+              if (!content) return;
+              content.classList.remove('kanban-rubber-in');
+              void content.offsetWidth;
+              content.classList.add('kanban-rubber-in');
+          });
+          document.addEventListener('hidden.bs.modal', (e) => {
+              const content = e.target && e.target.querySelector('.modal-content');
+              if (content) content.classList.remove('kanban-rubber-in');
+          });
 
           document.addEventListener('DOMContentLoaded', () => {
               const savedTheme = localStorage.getItem('kanbanTheme');
@@ -4570,7 +4621,7 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               const colContainer = document.getElementById('coluna-' + colunaId);
               if (colContainer) {
                   const spinnerCard = document.createElement('div');
-                  spinnerCard.className = 'kanban-card skeleton-card-spinner d-flex justify-content-center align-items-center py-3 mb-2 shadow-sm';
+                  spinnerCard.className = 'kanban-card kanban-card-rubber-in skeleton-card-spinner d-flex justify-content-center align-items-center py-3 mb-2 shadow-sm';
                   spinnerCard.style.borderLeftColor = '#08c068';
                   spinnerCard.innerHTML = window.getAppleSpinner(1) + '<span class="ms-3 text-white-50 fw-medium" style="font-size: 0.8rem;">Criando card...</span>';
                   
@@ -4743,14 +4794,17 @@ function kanbanView(usuario, colunas = [], espacoAtual = { nome: "Quadro Kanban"
               if(colTarget) colTarget.cards.push(card);
               renderizarKanban();
 
-              // Rolar ecrã para a nova tarefa se foi o próprio usuário que criou
-              if (Date.now() - (window.ultimoCardCriadoPorMim || 0) <= 2000) {
-                  setTimeout(function() {
-                      const cardEl = document.querySelector('.kanban-card[data-id="' + card.id + '"]');
-                      if (cardEl) {
-                          cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      }
-                  }, 150);
+              const novoCardEl = document.querySelector('.kanban-card[data-id="' + card.id + '"]');
+              if (novoCardEl) {
+                  novoCardEl.classList.add('kanban-card-rubber-in');
+                  novoCardEl.addEventListener('animationend', function() {
+                      novoCardEl.classList.remove('kanban-card-rubber-in');
+                  }, { once: true });
+
+                  // Rolar ecrã para a nova tarefa se foi o próprio usuário que criou
+                  if (Date.now() - (window.ultimoCardCriadoPorMim || 0) <= 2000) {
+                      novoCardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }
               }
           });
 

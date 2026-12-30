@@ -553,6 +553,43 @@ function menuLateral(usuario, rotaAtiva = "") {
       .skeleton-dark * { visibility: hidden !important; }
       .skeleton-text { height: 14px; border-radius: 4px; }
       @keyframes skeleton-loading { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+      /* Animação global de Swipe (entrada e saída) nos Toasts de Sucesso/Erro */
+      .toast-container {
+        overflow-x: clip;
+      }
+      @keyframes shrinkToast {
+        from { width: 100%; }
+        to { width: 0%; }
+      }
+      @keyframes ecoflowToastSwipeIn {
+        0% {
+          opacity: 0;
+          transform: translate3d(115%, 0, 0) scale(0.98);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+      }
+      .toast.ecoflow-toast-in,
+      .toast.ecoflow-toast-in.showing,
+      .toast.ecoflow-toast-in.show {
+        transition: none !important;
+        will-change: transform, opacity;
+        animation: ecoflowToastSwipeIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+      }
+      .toast.ecoflow-toast-out {
+        animation: none !important;
+        transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.26s ease !important;
+        transform: translate3d(0, 0, 0) scale(1) !important;
+        opacity: 1 !important;
+        will-change: transform, opacity;
+      }
+      .toast.ecoflow-toast-out.showing {
+        transform: translate3d(115%, 0, 0) scale(0.98) !important;
+        opacity: 0 !important;
+      }
     </style>
 
     ${toggleBtnHtml}
@@ -709,6 +746,33 @@ function menuLateral(usuario, rotaAtiva = "") {
               toast.show();
           }
       };
+
+      // Controla globalmente o Swipe de entrada e saída para todos os toasts do sistema
+      if (!window.__ecoflowToastSwipeInit) {
+          window.__ecoflowToastSwipeInit = true;
+
+          document.addEventListener('show.bs.toast', (e) => {
+              const toastEl = e.target;
+              if (!toastEl || !toastEl.classList.contains('toast')) return;
+              toastEl.classList.remove('ecoflow-toast-out', 'ecoflow-toast-in');
+              void toastEl.offsetWidth;
+              toastEl.classList.add('ecoflow-toast-in');
+          });
+
+          document.addEventListener('hide.bs.toast', (e) => {
+              const toastEl = e.target;
+              if (!toastEl || !toastEl.classList.contains('toast')) return;
+              toastEl.classList.remove('ecoflow-toast-in');
+              toastEl.classList.add('ecoflow-toast-out');
+              void toastEl.offsetWidth;
+          });
+
+          document.addEventListener('hidden.bs.toast', (e) => {
+              const toastEl = e.target;
+              if (!toastEl || !toastEl.classList.contains('toast')) return;
+              toastEl.classList.remove('ecoflow-toast-in', 'ecoflow-toast-out');
+          });
+      }
 
       // =======================================================================
       // SCRIPTS DA BARRA DE PESQUISA E MENU

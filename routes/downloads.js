@@ -75,12 +75,30 @@ router.get("/downloads", async (req, res) => {
             }
         }
 
-        const page = parseInt(req.query.page || "1", 10);
         const limit = 30;
-        const offset = (page - 1) * limit;
+        let page = parseInt(req.query.page || "1", 10);
+        if (isNaN(page) || page < 1) page = 1;
 
         const whereClauseArq = pastaAtual ? "WHERE pasta_id = ?" : "WHERE pasta_id IS NULL";
         const queryParamsArq = pastaAtual ? [pastaAtual] : [];
+
+        // Se veio do botão "Ir ao local" de um arquivo, calcula em qual página ele está
+        const destacar = String(req.query.destacar || "");
+        if (!req.query.page && destacar.startsWith("arq_")) {
+            const arqDestaqueId = parseInt(destacar.replace("arq_", ""), 10);
+            if (!isNaN(arqDestaqueId)) {
+                const [todosIds] = await db.promise().query(
+                    `SELECT id FROM arquivos_download ${whereClauseArq} ORDER BY data_upload DESC, id DESC`,
+                    queryParamsArq
+                );
+                const pos = todosIds.findIndex(r => r.id === arqDestaqueId);
+                if (pos >= 0) {
+                    page = Math.floor(pos / limit) + 1;
+                }
+            }
+        }
+
+        const offset = (page - 1) * limit;
 
         // Busca todas as pastas sem filtrar os bloqueios (para podermos mostrar o cadeado na tela)
         let queryPastas = `SELECT * FROM pastas_download WHERE (pasta_id = ? OR (? IS NULL AND pasta_id IS NULL)) ORDER BY nome ASC`;
@@ -96,16 +114,19 @@ router.get("/downloads", async (req, res) => {
         const [arquivos] = await db.promise().query(`
             SELECT * FROM arquivos_download 
             ${whereClauseArq} 
-            ORDER BY data_upload DESC 
+            ORDER BY data_upload DESC, id DESC 
             LIMIT ? OFFSET ?
         `, [...queryParamsArq, limit, offset]);
 
         const breadcrumbs = await obterBreadcrumbs(pastaAtual);
 
-        const [usuarios] = await db.promise().query("SELECT id, nome, tipo_usuario FROM usuarios ORDER BY nome ASC");
-        const [bloqueios] = await db.promise().query("SELECT pasta_id, usuario_id FROM pastas_bloqueios");
+        const [[usuarios], [bloqueios], [todasPastas]] = await Promise.all([
+            db.promise().query("SELECT id, nome, tipo_usuario FROM usuarios ORDER BY nome ASC"),
+            db.promise().query("SELECT pasta_id, usuario_id FROM pastas_bloqueios"),
+            db.promise().query("SELECT id, nome, pasta_id, criador_id FROM pastas_download ORDER BY nome ASC")
+        ]);
 
-        res.send(require('../views/downloadsView')(req, arquivos, pastas, pastaAtual, breadcrumbs, { page, totalPages, total }, usuarios, bloqueios));
+        res.send(require('../views/downloadsView')(req, arquivos, pastas, pastaAtual, breadcrumbs, { page, totalPages, total }, usuarios, bloqueios, todasPastas));
 
     } catch (error) {
         console.error("[ERRO ROTA DOWNLOADS]:", error);
@@ -114,8 +135,113 @@ router.get("/downloads", async (req, res) => {
 });
 
 // =======================================================
-// TOGGLE DE BLOQUEIO DE PASTA
+// BUSCA DINÂMICA EM TEMPO REAL (PASTAS E ARQUIVOS)
 // =======================================================
+router.get("/api/downloads/buscar", async (req, res) => {
+    if (!req.session || !req.session.user) return res.status(401).json({ error: "Não autorizado" });
+
+    const termo = String(req.query.q || "").trim();
+    if (termo.length < 2) {
+        return res.json({ success: true, pastas: [], arquivos: [] });
+    }
+
+    const currentUserId = req.session.user.id || 0;
+    const isUserAdmin = req.session.user.tipo_usuario === "admin";
+    const likeTerm = `%${termo}%`;
+
+    try {
+        const [[todasPastas], [bloqueios], [pastasMatch], [arquivosMatch]] = await Promise.all([
+            db.promise().query("SELECT id, nome, pasta_id, criador_id FROM pastas_download"),
+            isUserAdmin
+                ? Promise.resolve([[]])
+                : db.promise().query("SELECT pasta_id FROM pastas_bloqueios WHERE usuario_id = ?", [currentUserId]),
+            db.promise().query(
+                "SELECT id, nome, pasta_id, criador_id, data_criacao FROM pastas_download WHERE nome LIKE ? ORDER BY nome ASC LIMIT 25",
+                [likeTerm]
+            ),
+            db.promise().query(
+                `SELECT id, nome_original, extensao, tamanho, responsavel, pasta_id, data_upload
+                 FROM arquivos_download
+                 WHERE nome_original LIKE ? OR extensao LIKE ? OR responsavel LIKE ?
+                 ORDER BY data_upload DESC
+                 LIMIT 35`,
+                [likeTerm, likeTerm, likeTerm]
+            )
+        ]);
+
+        const mapaPastas = new Map();
+        todasPastas.forEach(p => mapaPastas.set(p.id, p));
+
+        const bloqueadasSet = new Set(bloqueios.map(b => b.pasta_id));
+
+        const estaBloqueada = (pastaId) => {
+            if (isUserAdmin || !pastaId) return false;
+            let curr = pastaId;
+            const visitados = new Set();
+            while (curr && !visitados.has(curr)) {
+                visitados.add(curr);
+                const info = mapaPastas.get(curr);
+                if (!info) break;
+                if (bloqueadasSet.has(curr) && info.criador_id !== currentUserId) {
+                    return true;
+                }
+                curr = info.pasta_id;
+            }
+            return false;
+        };
+
+        const montarCaminho = (pastaId) => {
+            if (!pastaId) return "Raiz";
+            const partes = [];
+            let curr = pastaId;
+            const visitados = new Set();
+            while (curr && !visitados.has(curr)) {
+                visitados.add(curr);
+                const info = mapaPastas.get(curr);
+                if (!info) break;
+                partes.unshift(info.nome);
+                curr = info.pasta_id;
+            }
+            return partes.length > 0 ? `Raiz / ${partes.join(" / ")}` : "Raiz";
+        };
+
+        const pastasFiltradas = pastasMatch
+            .filter(p => !estaBloqueada(p.id))
+            .slice(0, 10)
+            .map(p => ({
+                id: p.id,
+                nome: p.nome,
+                pasta_id: p.pasta_id || null,
+                caminho: montarCaminho(p.pasta_id),
+                url_abrir: `/downloads?pasta=${p.id}`,
+                url_local: p.pasta_id
+                    ? `/downloads?pasta=${p.pasta_id}&destacar=pasta_${p.id}`
+                    : `/downloads?destacar=pasta_${p.id}`
+            }));
+
+        const arquivosFiltrados = arquivosMatch
+            .filter(a => !estaBloqueada(a.pasta_id))
+            .slice(0, 15)
+            .map(a => ({
+                id: a.id,
+                nome_original: a.nome_original,
+                extensao: a.extensao || "",
+                tamanho: a.tamanho || 0,
+                responsavel: a.responsavel || "Sistema",
+                pasta_id: a.pasta_id || null,
+                caminho: montarCaminho(a.pasta_id),
+                url_local: a.pasta_id
+                    ? `/downloads?pasta=${a.pasta_id}&destacar=arq_${a.id}`
+                    : `/downloads?destacar=arq_${a.id}`,
+                url_baixar: `/downloads/baixar/${a.id}`
+            }));
+
+        res.json({ success: true, pastas: pastasFiltradas, arquivos: arquivosFiltrados });
+    } catch (error) {
+        console.error("[ERRO BUSCA DOWNLOADS]:", error);
+        res.status(500).json({ success: false, error: "Erro ao pesquisar arquivos." });
+    }
+});
 router.post("/api/downloads/pasta/bloqueio", async (req, res) => {
     if (!req.session || !req.session.user) return res.status(401).json({ error: "Não autorizado" });
     

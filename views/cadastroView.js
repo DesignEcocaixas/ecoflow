@@ -1,8 +1,201 @@
 // views/cadastroView.js
+const fs = require("fs");
+const path = require("path");
 const menuLateral = require("./menuLateral");
 const termosComponent = require("./termosComponent");
 
+const EXTENSOES_LOGO_BANCO = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const PALAVRAS_IGNORADAS_BANCO = new Set([
+  "banco", "bank", "sa", "do", "da", "de", "dos", "das",
+  "logo", "icone", "icon", "img", "branca", "preta", "ecoflow", "ecocaixas"
+]);
+const ARQUIVOS_SISTEMA_IGNORADOS = new Set([
+  "logo", "logo branca", "logo preta", "favicon", "ecoflow", "ecocaixas"
+]);
+const ALIASES_BANCOS = [
+  ["banco do brasil", "brasil", "bb"],
+  ["caixa economica", "caixa economica federal", "caixa", "cef"],
+  ["nubank", "nu", "nu pagamentos"],
+  ["itau", "itau unibanco"],
+  ["bradesco", "brad"],
+  ["santander"],
+  ["inter", "banco inter", "intermedium"],
+  ["mercado pago", "mercadopago", "mp"],
+  ["pagbank", "pagseguro", "pag bank"],
+  ["c6", "c6 bank", "c6bank"],
+  ["picpay", "pic pay"],
+  ["banco do nordeste", "nordeste", "bnb"],
+  ["btg", "btg pactual"],
+  ["xp", "xp investimentos"],
+  ["sicoob"],
+  ["sicredi"],
+  ["neon"],
+  ["pan", "banco pan"],
+  ["safra"],
+  ["original"],
+  ["next"],
+  ["will", "will bank"],
+  ["stone", "ton"],
+  ["banrisul"],
+  ["bmg"],
+  ["agibank"],
+  ["digio"]
+];
+
+function normalizarNomeBanco(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extrairTokensBanco(normStr) {
+  return normStr
+    .split(" ")
+    .filter((t) => t.length >= 2 && !PALAVRAS_IGNORADAS_BANCO.has(t));
+}
+
+function calcularSimilaridadeDice(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+
+  const bigramsA = new Map();
+  for (let i = 0; i < a.length - 1; i++) {
+    const bg = a.slice(i, i + 2);
+    bigramsA.set(bg, (bigramsA.get(bg) || 0) + 1);
+  }
+
+  let intersecao = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const bg = b.slice(i, i + 2);
+    const qtd = bigramsA.get(bg) || 0;
+    if (qtd > 0) {
+      bigramsA.set(bg, qtd - 1);
+      intersecao++;
+    }
+  }
+  return (2 * intersecao) / (a.length - 1 + (b.length - 1));
+}
+
+function listarLogosBancosPastaImg() {
+  const candidatos = [
+    path.join(__dirname, "..", "public", "img"),
+    path.join(__dirname, "..", "img")
+  ];
+
+  const baseDir = candidatos.find((dir) => fs.existsSync(dir));
+  if (!baseDir) return [];
+
+  const resultados = [];
+  const escanear = (dirFisico, prefixoUrl) => {
+    try {
+      const arquivos = fs.readdirSync(dirFisico, { withFileTypes: true });
+      arquivos.forEach((entry) => {
+        if (!entry.isFile()) return;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!EXTENSOES_LOGO_BANCO.has(ext)) return;
+
+        const base = path.parse(entry.name).name;
+        const norm = normalizarNomeBanco(base);
+        if (!norm || ARQUIVOS_SISTEMA_IGNORADOS.has(norm)) return;
+
+        const tokens = extrairTokensBanco(norm);
+        if (tokens.length === 0) return;
+
+        resultados.push({
+          url: `${prefixoUrl}/${encodeURIComponent(entry.name)}`,
+          norm,
+          compact: norm.replace(/\s+/g, ""),
+          tokens,
+          coreCompact: tokens.join("")
+        });
+      });
+    } catch {
+      // Ignora erro de leitura da pasta
+    }
+  };
+
+  escanear(baseDir, "/img");
+
+  const subPastaBancos = path.join(baseDir, "bancos");
+  if (fs.existsSync(subPastaBancos)) {
+    escanear(subPastaBancos, "/img/bancos");
+  }
+
+  return resultados;
+}
+
+function encontrarLogoBanco(nomeBanco, logosDisponiveis) {
+  if (!nomeBanco || !Array.isArray(logosDisponiveis) || logosDisponiveis.length === 0) return null;
+
+  const bNorm = normalizarNomeBanco(nomeBanco);
+  if (!bNorm) return null;
+
+  const bCompact = bNorm.replace(/\s+/g, "");
+  const bTokens = extrairTokensBanco(bNorm);
+  const bCoreCompact = bTokens.join("");
+  if (!bCoreCompact) return null;
+
+  const grupoAliasBanco = ALIASES_BANCOS.find((grupo) =>
+    grupo.some((alias) => {
+      const aNorm = normalizarNomeBanco(alias);
+      const aComp = aNorm.replace(/\s+/g, "");
+      return bNorm === aNorm || bCompact === aComp || bCoreCompact === aComp || bTokens.includes(aComp);
+    })
+  );
+
+  let melhorUrl = null;
+  let melhorScore = 0;
+
+  for (const img of logosDisponiveis) {
+    let score = 0;
+
+    if (bCompact === img.compact) {
+      score = 100;
+    } else if (bCoreCompact === img.coreCompact) {
+      score = 95;
+    } else if (
+      grupoAliasBanco &&
+      grupoAliasBanco.some((alias) => {
+        const aNorm = normalizarNomeBanco(alias);
+        const aComp = aNorm.replace(/\s+/g, "");
+        return img.norm === aNorm || img.compact === aComp || img.coreCompact === aComp || img.tokens.includes(aComp);
+      })
+    ) {
+      score = 92;
+    } else if (
+      Math.min(bCoreCompact.length, img.coreCompact.length) >= 3 &&
+      (bCoreCompact.includes(img.coreCompact) || img.coreCompact.includes(bCoreCompact))
+    ) {
+      const proporcao = Math.min(bCoreCompact.length, img.coreCompact.length) / Math.max(bCoreCompact.length, img.coreCompact.length);
+      score = 78 + proporcao * 12;
+    } else {
+      const tokensEmComum = bTokens.filter((t) => img.tokens.includes(t));
+      if (tokensEmComum.length > 0) {
+        score = 70 + (tokensEmComum.length / Math.max(bTokens.length, img.tokens.length)) * 12;
+      } else {
+        const sim = calcularSimilaridadeDice(bCoreCompact, img.coreCompact);
+        if (sim >= 0.65) {
+          score = sim * 68;
+        }
+      }
+    }
+
+    if (score > melhorScore) {
+      melhorScore = score;
+      melhorUrl = img.url;
+    }
+  }
+
+  return melhorScore >= 45 ? melhorUrl : null;
+}
+
 function cadastroView(usuario, usuarios = []) {
+  const logosBancosImg = listarLogosBancosPastaImg();
   const termosHTML = termosComponent(usuario);
   const user = usuario || { nome: "Usuário", tipo_usuario: "admin" };
 
@@ -249,6 +442,17 @@ function cadastroView(usuario, usuarios = []) {
             }
 
             // Coluna Módulos (login) / Dados Bancários (sem login)
+            const logoBancoUrl = encontrarLogoBanco(u.banco, logosBancosImg);
+            const iconeBancoHtml = logoBancoUrl
+              ? `<img src="${logoBancoUrl}" alt="${bancoEsc}" class="bank-logo-icon" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.classList.remove('d-none');"><i class="ph ph-bank opacity-75 d-none flex-shrink-0"></i>`
+              : `<i class="ph ph-bank opacity-75 flex-shrink-0"></i>`;
+
+            const linhaBancoHtml = `
+              <div class="d-flex align-items-center gap-1 text-muted" style="max-width: 195px; font-size: 0.69rem;" title="${bancoEsc || "Banco não informado"}">
+                ${iconeBancoHtml}
+                <span class="text-truncate">${bancoEsc || "Banco não informado"}</span>
+              </div>`;
+
             let detalhesAcessoHtml = "";
             if (isNoLogin) {
               if (temPix) {
@@ -262,15 +466,16 @@ function cadastroView(usuario, usuarios = []) {
                         <i class="ph ph-copy"></i>
                       </button>
                     </div>
-                    <div class="text-muted text-truncate" style="max-width: 190px; font-size: 0.68rem;">
-                      <i class="ph ph-bank opacity-75 me-1"></i>${bancoEsc || "Banco não informado"}
-                    </div>
+                    ${linhaBancoHtml}
                   </div>`;
               } else {
                 detalhesAcessoHtml = `
-                  <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 px-2 py-1" style="font-size: 0.66rem;">
-                    <i class="ph ph-warning-circle me-1"></i>PIX pendente
-                  </span>`;
+                  <div class="d-flex flex-column gap-1">
+                    <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 align-self-start px-2 py-1" style="font-size: 0.66rem;">
+                      <i class="ph ph-warning-circle me-1"></i>PIX pendente
+                    </span>
+                    ${bancoEsc ? linhaBancoHtml : ""}
+                  </div>`;
               }
             } else if (u.tipo_usuario === "admin") {
               detalhesAcessoHtml = `
@@ -734,6 +939,15 @@ function cadastroView(usuario, usuarios = []) {
       }
       .table-hover-row { transition: background-color 0.18s ease; }
       .table-hover-row:hover > td { background-color: rgba(255,255,255,0.04) !important; }
+
+      .bank-logo-icon {
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+        border-radius: 3px;
+        flex-shrink: 0;
+        display: inline-block;
+      }
 
       .erp-modal { border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background-color: #242424; color: #fff; box-shadow: 0 12px 32px rgba(0,0,0,0.55); }
       .erp-modal .modal-header { border-bottom: 1px solid rgba(255,255,255,0.08); background-color: #1b1b1b !important; }
